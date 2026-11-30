@@ -1,8 +1,8 @@
 # Resolved dependency inventory
 
-`Gemfile.lock` records the repository's MRI Ruby 2.7 development/test resolution, including indirect gems. The Gemfile uses HTTPS and constrains development `json` to a patched 2.x version because ActiveSupport 6 passes options removed in json 3. The published gemspec requirements and supported Ruby versions are unchanged.
+`Gemfile.lock` records the repository's MRI Ruby 3.4 development/test resolution, including indirect gems. The Gemfile uses HTTPS and sets a minimum patched `json` version. Development uses ActiveSupport 8.1, which needs Ruby 3.2 or later. The published gemspec requirements and supported Ruby versions are unchanged.
 
-Use the repository's `.ruby-version` and Bundler 2.3.0. Reproduce with `bundle install` and validate with `bundle exec rake`. Refresh deliberately with `bundle update`, review changes, and commit the lock. The lock includes the `x86_64-linux` Nokogiri binary for hosted CI; validate the hosted Linux run before acceptance.
+Use the repository's `.ruby-version` and Bundler 2.6.9. Reproduce with `bundle install` and validate with `bundle exec rake`. Refresh deliberately with `bundle update`, review changes, and commit the lock. Validate the hosted Linux run before acceptance.
 
 The gem has no external runtime dependencies. Development dependencies vary by Ruby version/platform; this lock is not proof of all historical Ruby versions or JRuby coverage. In particular, the gemspec omits `oj` on JRuby. Do not raise the SDK Ruby minimum to accommodate development tools.
 

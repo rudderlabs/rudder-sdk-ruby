@@ -4,6 +4,7 @@ AllCops:
   # Rubocop doesn't support 2.0, so we'll use the minimum available
   TargetRubyVersion: 2.3
   NewCops: enable
+  SuggestExtensions: false
   Exclude:
     - 'spec/**/*'
     - 'example/**/*'
@@ -29,7 +30,7 @@ Metrics/CyclomaticComplexity:
   Exclude:
     - 'spec/**/*'
 
-Metrics/LineLength:
+Layout/LineLength:
   Exclude:
     - 'spec/**/*'
 
@@ -46,16 +47,13 @@ Naming/FileName:
   Exclude:
     - lib/rudderanalytics-ruby # Gem name, added for easier Gemfile usage
 
-Naming/PredicateName:
+Naming/PredicatePrefix:
   AllowedMethods:
     - is_requesting? # Can't be renamed, backwards compatibility
 
 Style/BlockDelimiters:
   Exclude:
     - 'spec/**/*'
-
-Style/BracesAroundHashParameters:
-  Enabled: false
 
 Style/DateTime:
   Exclude:

@@ -29,7 +29,7 @@
 
 The RudderStack Ruby SDK lets you send customer event data from your Ruby applications to your specified destinations.
 
-The installed SDK supports Ruby 2.0 and later. To build the gem or run the development suite, use the Ruby version in `.ruby-version` (2.7.6). Oj is a development dependency.
+The installed SDK supports Ruby 2.0 and later. To build the gem or run the development suite, use the Ruby version in `.ruby-version` (3.4.7). Oj is a development dependency.
 
 
 ## SDK setup requirements

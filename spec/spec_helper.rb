@@ -20,6 +20,7 @@ unless ENV['CODECOV_TOKEN'].to_s.empty?
 end
 
 require 'rudder/analytics'
+require 'active_support'
 require 'active_support/time'
 
 # Setting timezone for ActiveSupport::TimeWithZone to UTC
