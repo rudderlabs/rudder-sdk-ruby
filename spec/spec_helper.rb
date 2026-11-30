@@ -1,29 +1,7 @@
 # frozen_string_literal: true
 
-# https://github.com/codecov/codecov-ruby#usage
-require 'simplecov'
-require 'simplecov_json_formatter'
-# HTML for people, coverage/coverage.json for the SonarCloud scan (test.yml).
-SimpleCov.formatters = SimpleCov::Formatter::MultiFormatter.new(
-  [SimpleCov::Formatter::HTMLFormatter, SimpleCov::Formatter::JSONFormatter]
-)
-SimpleCov.start do
-  # Count every SDK file, including files the specs never load (for example lib/rudder-sdk-ruby.rb).
-  track_files 'lib/**/*.rb'
-end
-
-# The legacy Codecov Ruby uploader is opt-in so normal test runs do not fail
-# while attempting to upload coverage from every RSpec process.
-unless ENV['CODECOV_TOKEN'].to_s.empty?
-  require 'codecov'
-  SimpleCov.formatter = SimpleCov::Formatter::Codecov
-end
-
+require_relative 'development_helper'
 require 'rudder/analytics'
-require 'active_support/time'
-
-# Setting timezone for ActiveSupport::TimeWithZone to UTC
-Time.zone = 'UTC'
 
 # stop the tests and analyse trace at the error test
 RSpec.configure do |c|
