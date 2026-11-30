@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative 'development_helper' unless ENV['LEGACY_RUBY_SPECS'] == '1'
+require_relative 'development_helper'
 require 'rudder/analytics'
 
 # stop the tests and analyse trace at the error test
