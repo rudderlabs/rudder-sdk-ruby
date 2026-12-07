@@ -34,6 +34,27 @@ jobs:
         with:
           bundler-cache: true
 
+      - name: Validate example app
+        run: |
+          bundle exec ruby -c example/example.rb
+          bundle exec ruby -Ilib -rfileutils -rrudder-sdk-ruby -e '
+            clients = 0
+            errors = []
+            orig_new = Rudder::Analytics.method(:new)
+            Rudder::Analytics.define_singleton_method(:new) do |opts = {}|
+              clients += 1
+              orig_new.call(opts.merge(stub: true, on_error: proc { |status, error| errors << "#{status}: #{error}" }))
+            end
+            begin
+              File.write("example/local_config.yaml", "WRITE_KEY: test_key\nDATA_PLANE_URL: https://example.invalid\nLOCAL_DATA_PLANE_URL: https://example.invalid\n")
+              load File.expand_path("example/example.rb")
+              raise "example did not initialize Rudder::Analytics" if clients < 1
+              raise "example reported SDK errors: #{errors.join(", ")}" unless errors.empty?
+            ensure
+              FileUtils.rm_f("example/local_config.yaml")
+            end
+          '
+
       # SimpleCov writes coverage/coverage.json for the scan. Only the main suite runs here:
       # the isolated suites in the Rakefile run in separate processes and would replace this result.
       - name: Run tests with coverage
