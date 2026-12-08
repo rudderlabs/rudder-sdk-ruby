@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.3](https://github.com/rudderlabs/rudder-sdk-ruby/compare/v3.2.2...v3.2.3) (2026-12-08)
+
+
+### Miscellaneous
+
+* enforce minimum unit test coverage in ci ([#70](https://github.com/rudderlabs/rudder-sdk-ruby/issues/70)) ([53d1734](https://github.com/rudderlabs/rudder-sdk-ruby/commit/53d173490a3b61b09cfcce3525cb2763154a2b1a))
+* validate example app in ci ([#71](https://github.com/rudderlabs/rudder-sdk-ruby/issues/71)) ([b4e7a61](https://github.com/rudderlabs/rudder-sdk-ruby/commit/b4e7a6167e06ea88a901df5fd08a562aaf25c4b7))
+
 ## [3.2.2](https://github.com/rudderlabs/rudder-sdk-ruby/compare/v3.2.1...v3.2.2) (2026-11-30)
 
 
