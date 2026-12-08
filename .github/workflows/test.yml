@@ -37,6 +37,8 @@ jobs:
       # SimpleCov writes coverage/coverage.json for the scan. Only the main suite runs here:
       # the isolated suites in the Rakefile run in separate processes and would replace this result.
       - name: Run tests with coverage
+        env:
+          ENFORCE_COVERAGE: '1'
         run: bundle exec rspec --pattern 'spec/rudder/**/*_spec.rb'
 
       - name: SonarCloud Scan
