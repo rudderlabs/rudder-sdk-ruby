@@ -66,10 +66,20 @@ module Rudder
     end
 
     # @!method track(attrs)
+    #   @param attrs [Hash] event fields
+    #   @return [Analytics::Response] result of this blocking call
     # @!method identify(attrs)
+    #   @param attrs [Hash] event fields
+    #   @return [Analytics::Response] result of this blocking call
     # @!method page(attrs)
+    #   @param attrs [Hash] event fields
+    #   @return [Analytics::Response] result of this blocking call
     # @!method screen(attrs)
+    #   @param attrs [Hash] event fields
+    #   @return [Analytics::Response] result of this blocking call
     # @!method group(attrs)
+    #   @param attrs [Hash] event fields
+    #   @return [Analytics::Response] result of this blocking call
     # @!method alias(attrs)
     #   @param attrs [Hash] event fields
     #   @return [Analytics::Response] result of this blocking call

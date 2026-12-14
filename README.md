@@ -91,7 +91,7 @@ analytics.track(
 ```ruby
 direct = Rudder::SyncAnalytics.new(write_key: 'WRITE_KEY', data_plane_url: 'DATA_PLANE_URL')
 result = direct.track(user_id: '42', event: 'Trial Started')
-warn result.kind.to_s unless result.success?
+warn result.kind.to_s unless result.success? || result.kind == :dropped
 ```
 
 See the [manual batch example](example/sync.rb). Omit queue options and callbacks on this client.

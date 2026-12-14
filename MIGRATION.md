@@ -34,7 +34,7 @@ client = Rudder::SyncAnalytics.new(
   data_plane_url: ENV.fetch('RUDDER_DATA_PLANE_URL')
 )
 result = client.track(user_id: '42', event: 'Trial Started')
-unless result.success?
+unless result.success? || result.kind == :dropped
   warn "Delivery ended with #{result.kind} after #{result.attempts} attempts"
 end
 ```
@@ -53,7 +53,8 @@ Use `batch { |events| ... }` in place of serializing and committing batch object
 Both clients retry HTTP 408, 429, unknown 4xx responses, 5xx responses and transient connection failures.
 HTTP 400, 401, 403, 404, 413, 415 and 422 end delivery. A complete HTTP status and headers take precedence over a later body read error.
 A valid `Retry-After` delay in seconds sets a minimum, even with a custom `backoff_policy`. Remove `respect_retry_after`.
-The queued client pauses subsequent batches on a 429. Retries reuse the original encoded payload and event IDs.
+The queued client pauses subsequent batches on a 429. If the remaining cooldown exceeds or equals the configured elapsed budget,
+the worker reports a final `:rate_limited` result for the unsent batch with zero attempts. The source remains paused until the server delay expires. Retries reuse the original encoded payload and event IDs.
 
 | Option | v4 default | Migration |
 | --- | --- | --- |
@@ -73,4 +74,5 @@ Pass `before_enqueue: ->(event) { event }` to either client. The hook runs once 
 Return a valid event hash or `nil` to drop the event. An implicit Ruby `nil` also drops it.
 The SDK restores the server channel, library metadata and a missing message ID.
 On a hook error, the default `:send` policy validates the original. Set `before_enqueue_on_error: :drop` to discard it.
-An intentional drop returns `true` on the queued client. A direct call with no surviving events returns `:dropped` without sending.
+An intentional drop returns `true` on the queued client. A direct call with no surviving events returns a response with `result.kind == :dropped`, status 0 and zero attempts.
+No request was sent. Check the kind separately because `success?` is false.
