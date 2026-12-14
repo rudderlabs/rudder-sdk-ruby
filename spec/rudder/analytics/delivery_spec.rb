@@ -1,0 +1,92 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe Rudder::Analytics::Delivery do
+  let(:settings) { { :write_key => 'key', :data_plane_url => 'https://example.test', :retry_jitter_ratio => 0 } }
+  let(:mode) { :queued }
+  let(:delivery) { described_class.new(Rudder::Analytics::Configuration.new(settings, mode)) }
+
+  it 'starts a new retry sequence for each batch and counts real attempts' do
+    expect(delivery.begin_attempt).to be_empty
+    result = delivery.classify(408, 'timeout', 'Request Timeout', {}, nil)
+    expect(result.kind).to eq(:retrying)
+    expect(result.next_delay_ms).to eq(100)
+    expect(delivery.begin_attempt).to include('Rsa-Retry-Attempt' => '1', 'Rsa-Retry-Reason' => 'server-408',
+                                              'Rsa-Since-First-Attempt' => /\A\d+\z/, 'Rsa-Since-Last-Attempt' => /\A\d+\z/)
+    expect(delivery.classify(200, '', 'OK', {}, nil).attempts).to eq(2)
+  end
+
+  it 'does not fit a retry at the elapsed deadline' do
+    delivery.begin_attempt
+    allow(delivery).to receive(:remaining).and_return(2)
+    result = delivery.classify(503, '', 'Busy', { 'Retry-After' => '2' }, nil)
+    expect(result.kind).to eq(:retry_exhausted)
+    expect(result.retry_after_ms).to eq(2000)
+  end
+
+  it 'does not reset the attempt limit after a status change' do
+    settings[:retries] = 2
+    delivery.begin_attempt
+    expect(delivery.classify(429, '', '', { 'retry-after' => '1.2' }, nil).next_delay_ms).to eq(100)
+    delivery.begin_attempt
+    error = delivery.classify(-1, 'timeout', nil, {}, Timeout::Error.new)
+    expect(error.kind).to eq(:retry_exhausted)
+    expect(error.retry_reason).to eq('client-timeout')
+    expect(error.status_text).to be_nil
+  end
+
+  it 'reports the server message for a terminal failure' do
+    delivery.begin_attempt
+    result = delivery.classify(400, '{"message":"bad payload"}', 'Bad Request', {}, nil)
+    expect(result.reason).to eq('bad payload')
+    expect(result.kind).to eq(:terminal)
+  end
+
+  context 'with a direct client' do
+    let(:mode) { :direct }
+
+    [429, 503].each do |code|
+      it "returns immediately for a #{code} above the blocking limit" do
+        delivery.begin_attempt
+        result = delivery.classify(code, '', '', { 'retry-after' => '60' }, nil)
+        expect(result.kind).to eq(code == 429 ? :rate_limited : :retryable_later)
+        expect(result.next_delay_ms).to eq(60_000)
+        expect(result).to be_final
+      end
+    end
+  end
+end
+
+RSpec.describe Rudder::Analytics::HttpAttempt do
+  let(:http) { double(:started? => true, :finish => nil) }
+  let(:response) { Net::HTTPResponse.new('1.1', '429', 'Too Many Requests') }
+
+  before do
+    response['Retry-After'] = '8'
+    allow(http).to receive(:request).and_yield(response)
+  end
+
+  it 'stops reading at the diagnostic limit, preserving headers and status' do
+    allow(response).to receive(:read_body) do |&receive|
+      receive.call("{#{'x' * 65_534}é")
+      raise RSpec::Expectations::ExpectationNotMetError, 'unexpected second read'
+    end
+    status, body, text, headers, error = described_class.new(http).run(nil, '', 1)
+    expect([status, text, headers['retry-after'], error]).to eq([429, 'Too Many Requests', '8', nil])
+    expect(body).to be_valid_encoding
+    expect(body).to eq("{#{'x' * 65_534}�")
+    expect(http).to have_received(:finish)
+  end
+
+  [200, 400, 503].each do |code|
+    it "keeps #{code} after a timed out body" do
+      allow(response).to receive(:code).and_return(code.to_s)
+      allow(response).to receive(:read_body).and_raise(Net::ReadTimeout)
+      result = described_class.new(http).run(nil, '', 1)
+      expect(result.first).to eq(code)
+      expect(result[3]['retry-after']).to eq('8')
+      expect(result.last).to be_nil
+    end
+  end
+end

@@ -1,60 +1,58 @@
 # frozen_string_literal: true
 
 require 'rudder/analytics/defaults'
-require 'rudder/analytics/utils'
-require 'rudder/analytics/response'
 require 'rudder/analytics/logging'
-require 'rudder/analytics/backoff_policy'
-require 'rudder/analytics/retry_policy'
-require 'net/http'
-require 'net/https'
+require 'rudder/analytics/delivery'
+require 'rudder/analytics/http_attempt'
 require 'json'
 require 'uri'
 require 'zlib'
+require 'stringio'
 
 module Rudder
   class Analytics
     class Transport
-      include Rudder::Analytics::Defaults::Request
-      include Rudder::Analytics::Utils
-      include Rudder::Analytics::Logging
+      include Defaults::Request
+      include Logging
 
       attr_reader :stub
 
       def initialize(config)
+        @config = config
         @stub = config.stub || false
         @path = PATH
-        @retry_policy = Rudder::Analytics::RetryPolicy.from_config(config)
+        @gzip = config.gzip.nil? ? true : config.gzip
+        @retry_policy = RetryPolicy.from_config(config)
         @retries = @retry_policy.max_attempts
         @backoff_policy = @retry_policy.backoff_policy
-
         uri = URI(config.data_plane_url)
-
-        http = Net::HTTP.new(uri.host, uri.port)
-        http.use_ssl = config.ssl.nil? ? true : config.ssl
-        http.read_timeout = 8
-        http.open_timeout = 4
-
-        @http = http
-        @gzip = config.gzip.nil? ? true : config.gzip
+        @http = Net::HTTP.new(uri.host, uri.port)
+        @http.use_ssl = config.ssl.nil? ? true : config.ssl
+        @http.read_timeout = 8
+        @http.open_timeout = 4
+        @http.max_retries = 0
       end
 
       def send(write_key, batch)
-        logger.debug("Sending request for #{batch.length} items")
+        if stub
+          logger.debug("stubbed request to #{@path}")
+          return Response.new(200, '{}')
+        end
 
-        retries = 0
-
+        payload, headers = encoded_payload(:batch => batch.messages)
+        wait_for_cooldown
+        delivery = Delivery.new(@config)
         loop do
-          response, headers = build_response(write_key, batch)
-          return response unless should_retry_request?(response.status, response.error)
-          return response unless retries_remaining?(retries)
+          budget = [delivery.remaining, 10].min
+          return delivery.result(:retry_exhausted) unless budget.positive?
 
-          retries = retry_request(retries, headers, "status #{response.status}")
-        rescue StandardError => e
-          return error_response(e) unless retryable_exception?(e)
-          return error_response(e) unless retries_remaining?(retries)
+          outcome = perform_request(write_key, payload, headers.merge(delivery.begin_attempt), budget)
+          result = delivery.classify(*outcome)
+          record_cooldown(result)
+          return result if result.final?
 
-          retries = retry_exception(retries, e)
+          yield delivery if block_given?
+          pause(delivery, outcome.last)
         end
       end
 
@@ -64,105 +62,55 @@ module Rudder
 
       private
 
-      def build_response(write_key, batch)
-        status_code, body, headers = send_request(write_key, batch)
-        error = body
-        logger.debug("Response status code: #{status_code}")
-        logger.debug("Response error: #{error}") if error
-
-        [Response.new(status_code, error), headers]
+      def perform_request(key, payload, headers, budget)
+        request = Net::HTTP::Post.new(@path, headers)
+        request.basic_auth(key, nil)
+        HttpAttempt.new(@http).run(request, payload, budget)
       end
 
-      def retries_remaining?(retries)
-        retries < @retry_policy.max_retries
+      def pause(delivery, exception)
+        log_retry(delivery, exception)
+        sleep(delivery.delay) if delivery.delay.positive?
       end
 
-      def retry_request(retries, headers, reason)
-        retries += 1
-        sleep_before_retry(retries, headers, reason)
-        retries
+      def log_retry(delivery, exception)
+        reason = exception ? "transport error #{exception.class.name}" : "status #{delivery.status}"
+        remaining = @retries - delivery.attempts - 1
+        logger.debug("Retrying request after #{reason} in #{delivery.delay}s " \
+                     "(attempt #{delivery.attempts} of #{@retries}, #{remaining} retries left)")
       end
 
-      def retry_exception(retries, exception)
-        retries += 1
-        reset_connection
-        sleep_before_retry(retries, {}, "transport error #{exception.class.name}")
-        retries
+      # A queued transport belongs to one source URL and write key. Keep
+      # the cooldown even if a 429 consumed the last attempt of this batch.
+      def record_cooldown(result)
+        return if @config.direct? || result.status != 429
+
+        floor = result.next_delay_ms || result.retry_after_ms || @config.retry_base_delay
+        @resume_at = Process.clock_gettime(Process::CLOCK_MONOTONIC) + (floor / 1000.0)
       end
 
-      def should_retry_request?(status_code, body)
-        logger.error(body) if status_code >= 400 && !retryable_status_code?(status_code)
+      def wait_for_cooldown
+        return unless @resume_at
 
-        retryable_status_code?(status_code)
-      end
-
-      def retryable_status_code?(status_code)
-        @retry_policy.retryable_status_code?(status_code)
-      end
-
-      def retryable_exception?(exception)
-        @retry_policy.retryable_exception?(exception)
-      end
-
-      def sleep_before_retry(retry_number, headers, reason)
-        delay = @retry_policy.retry_delay_in_seconds(headers)
-        remaining = @retry_policy.max_retries - retry_number
-        logger.debug("Retrying request after #{reason} in #{delay}s " \
-                     "(attempt #{retry_number} of #{@retry_policy.max_attempts}, #{remaining} retries left)")
-        sleep(delay) if delay > 0
-      end
-
-      def error_response(exception)
-        logger.error(exception.message)
-        Array(exception.backtrace).each { |line| logger.error(line) }
-        Response.new(-1, exception.to_s)
-      end
-
-      def reset_connection
-        @http.finish if @http.started?
-      rescue StandardError
-        nil
-      end
-
-      def send_request(write_key, batch)
-        payload = {
-          :batch => batch.messages
-        }
-        if stub
-          logger.debug "stubbed request to #{@path}: batch = #{JSON.generate(payload)}"
-
-          [200, '{}', {}]
-        else
-
-          payload, headers = encoded_payload(payload)
-
-          request = Net::HTTP::Post.new(@path, headers)
-          request.basic_auth(write_key, nil)
-          @http.start unless @http.started? # Maintain a persistent connection
-          response = @http.request(request, payload)
-          [response.code.to_i, response.body, response_headers(response)]
+        delay = @resume_at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        while delay.positive?
+          sleep([delay, 60].min)
+          delay = @resume_at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         end
+        @resume_at = nil
       end
 
       def encoded_payload(payload)
         headers = HEADERS.dup
-
+        bytes = JSON.generate(payload)
         if @gzip
           gzip = Zlib::GzipWriter.new(StringIO.new)
-          gzip << payload.to_json
-          payload = gzip.close.string
+          gzip << bytes
+          bytes = gzip.close.string
         else
           headers.delete('Content-Encoding')
-          payload = JSON.generate(payload)
         end
-
-        [payload, headers]
-      end
-
-      def response_headers(response)
-        headers = {}
-        response.each_header { |name, value| headers[name] = value }
-        headers
+        [bytes, headers]
       end
     end
   end

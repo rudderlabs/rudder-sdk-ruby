@@ -33,7 +33,6 @@ module Rudder
         backoff_policy = config.backoff_policy || Rudder::Analytics::BackoffPolicy.new(backoff_options(config))
         new(
           :retries => config.retries.nil? ? RETRIES : config.retries,
-          :respect_retry_after => config.respect_retry_after.nil? ? true : config.respect_retry_after,
           :backoff_policy => backoff_policy
         )
       end
@@ -49,7 +48,6 @@ module Rudder
 
       def initialize(options = {})
         @max_retries = normalize_max_retries(options)
-        @respect_retry_after = options.has_key?(:respect_retry_after) ? options[:respect_retry_after] : true
         @backoff_policy = options[:backoff_policy] || Rudder::Analytics::BackoffPolicy.new
       end
 
@@ -58,7 +56,7 @@ module Rudder
       end
 
       def retryable_status_code?(status_code)
-        status_code.zero? || status_code == 429 || (status_code >= 500 && status_code <= 599)
+        status_code.zero? || (status_code.between?(400, 599) && ![400, 401, 403, 404, 413, 415, 422].include?(status_code))
       end
 
       def retryable_exception?(exception)
@@ -66,8 +64,23 @@ module Rudder
       end
 
       def retry_delay_in_seconds(headers = {})
-        interval = next_backoff_interval(retry_after_delay_in_milliseconds(headers))
-        interval.to_f / 1000
+        floor = retry_after_ms(headers) || 0
+        delay = if @backoff_policy.method(:next_interval).arity.zero?
+                  @backoff_policy.next_interval
+                else
+                  @backoff_policy.next_interval(floor)
+                end
+        [delay, floor].max / 1000.0
+      end
+
+      def retry_after_ms(headers)
+        pair = headers.find { |name, _| name.to_s.casecmp?('Retry-After') }
+        value = pair&.last.to_s.strip
+        return unless value.match?(/\A[0-9]+\z/)
+
+        # Saturate unrepresentable delays rather than retrying before the server allows.
+        digits = value.sub(/\A0+/, '')
+        digits.length > 15 ? 10**18 : digits.to_i * 1000
       end
 
       private
@@ -80,38 +93,6 @@ module Rudder
         else
           MAX_RETRIES
         end
-      end
-
-      def next_backoff_interval(retry_after_delay)
-        if @backoff_policy.method(:next_interval).arity.zero?
-          [@backoff_policy.next_interval, retry_after_delay].max
-        else
-          @backoff_policy.next_interval(retry_after_delay)
-        end
-      end
-
-      def retry_after_delay_in_milliseconds(headers)
-        return 0 unless @respect_retry_after
-
-        value = header_value(headers, 'Retry-After')
-        return 0 if value.nil?
-
-        parse_retry_after_delay(value)
-      end
-
-      def header_value(headers, name)
-        pair = headers.find { |header_name, _| header_name.to_s.casecmp(name).zero? }
-        pair && pair.last
-      end
-
-      def parse_retry_after_delay(value)
-        value = value.to_s.strip
-        return value.to_i * 1000 if value.match(/\A\d+\z/)
-
-        retry_at = Time.httpdate(value)
-        [((retry_at - Time.now) * 1000).ceil, 0].max
-      rescue ArgumentError
-        0
       end
     end
   end

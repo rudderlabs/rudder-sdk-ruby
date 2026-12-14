@@ -9,7 +9,7 @@ module Rudder
       include Rudder::Analytics::Utils
 
       attr_reader :write_key, :data_plane_url, :on_error, :on_error_with_messages, :stub, :gzip, :ssl, :batch_size, :test, :max_queue_size, :backoff_policy, :retries, :retry_base_delay,
-                  :max_retry_delay, :retry_jitter_ratio, :respect_retry_after, :before_enqueue, :before_enqueue_on_error
+                  :max_retry_delay, :retry_jitter_ratio, :max_elapsed_retry_time, :max_blocking_retry_delay, :before_enqueue, :before_enqueue_on_error
 
       def initialize(settings = {}, mode = :queued)
         symbolized_settings = symbolize_keys(settings)
@@ -61,31 +61,24 @@ module Rudder
       end
 
       def configure_retry(settings)
-        @retries = settings[:retries]
-        @retry_base_delay = normalize_non_negative_integer(settings[:retry_base_delay])
-        @max_retry_delay = normalize_non_negative_integer(
-          settings[:max_retry_delay] || settings[:maximum_backoff_duration]
-        )
-        @retry_jitter_ratio = normalize_jitter_ratio(settings[:retry_jitter_ratio])
-        @respect_retry_after = normalize_respect_retry_after(settings)
+        validate_options(settings)
+        configure_limits(settings)
       end
 
-      def normalize_non_negative_integer(value)
-        return nil if value.nil?
-
-        [value.to_i, 0].max
+      def validate_options(settings)
+        removed = settings.keys & %i[retry_enabled respect_retry_after]
+        raise ArgumentError, "Unsupported retry options: #{removed.join(', ')}" unless removed.empty?
+        raise ArgumentError, 'max_blocking_retry_delay is direct only' if !direct? && settings.has_key?(:max_blocking_retry_delay)
       end
 
-      def normalize_jitter_ratio(value)
-        return nil if value.nil?
-
-        value.to_f.clamp(0.0, 1.0)
-      end
-
-      def normalize_respect_retry_after(settings)
-        return nil unless settings.has_key?(:respect_retry_after)
-
-        settings[:respect_retry_after] ? true : false
+      def configure_limits(settings)
+        @retries = Integer(settings.fetch(:retries, Defaults::Request::RETRIES)).clamp(1, 11)
+        @retry_base_delay = Integer(settings.fetch(:retry_base_delay, 100)).clamp(10, 30000)
+        cap = settings.fetch(:max_retry_delay) { settings.fetch(:maximum_backoff_duration, 30000) }
+        @max_retry_delay = Integer(cap).clamp(@retry_base_delay, 300_000)
+        @retry_jitter_ratio = Float(settings.fetch(:retry_jitter_ratio, 0.2)).clamp(0, 1)
+        @max_elapsed_retry_time = Integer(settings.fetch(:max_elapsed_retry_time, direct? ? 30000 : 300_000)).clamp(100, 300_000)
+        @max_blocking_retry_delay = Integer(settings.fetch(:max_blocking_retry_delay, 5000)).clamp(100, 300_000) if direct?
       end
     end
   end

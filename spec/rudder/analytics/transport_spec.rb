@@ -245,13 +245,13 @@ module Rudder
           end
 
           it 'classifies retryable status codes' do
-            expect(subject.__send__(:retryable_status_code?, 0)).to eq(true)
-            expect(subject.__send__(:retryable_status_code?, 429)).to eq(true)
-            expect(subject.__send__(:retryable_status_code?, 500)).to eq(true)
-            expect(subject.__send__(:retryable_status_code?, 599)).to eq(true)
-            expect(subject.__send__(:retryable_status_code?, 400)).to eq(false)
-            expect(subject.__send__(:retryable_status_code?, 404)).to eq(false)
-            expect(subject.__send__(:retryable_status_code?, 422)).to eq(false)
+            expect(subject.instance_variable_get(:@retry_policy).retryable_status_code?(0)).to eq(true)
+            expect(subject.instance_variable_get(:@retry_policy).retryable_status_code?(429)).to eq(true)
+            expect(subject.instance_variable_get(:@retry_policy).retryable_status_code?(500)).to eq(true)
+            expect(subject.instance_variable_get(:@retry_policy).retryable_status_code?(599)).to eq(true)
+            expect(subject.instance_variable_get(:@retry_policy).retryable_status_code?(400)).to eq(false)
+            expect(subject.instance_variable_get(:@retry_policy).retryable_status_code?(404)).to eq(false)
+            expect(subject.instance_variable_get(:@retry_policy).retryable_status_code?(422)).to eq(false)
           end
 
           context 'with retry configuration' do
@@ -424,7 +424,7 @@ module Rudder
               expect(retry_policy.retry_delay_in_seconds({ 'Retry-After' => '1' })).to eq(1)
             end
 
-            it 'honors Retry-After HTTP dates' do
+            it 'falls back to backoff for unsupported HTTP dates' do
               retry_at = (Time.now + 2).httpdate
               config = Configuration.new({
                 :backoff_policy => FakeBackoffPolicy.new([0]),
@@ -434,20 +434,13 @@ module Rudder
               transport = described_class.new(config)
               retry_policy = transport.instance_variable_get(:@retry_policy)
 
-              expect(retry_policy.retry_delay_in_seconds({ 'Retry-After' => retry_at })).to be >= 1
+              expect(retry_policy.retry_delay_in_seconds({ 'Retry-After' => retry_at })).to eq(0)
             end
 
-            it 'can disable Retry-After handling' do
-              config = Configuration.new({
-                :backoff_policy => FakeBackoffPolicy.new([100]),
-                :data_plane_url => 'http://localhost:8080/v1/batch',
-                :write_key => 'write_key',
-                :respect_retry_after => false
-              })
-              transport = described_class.new(config)
-              retry_policy = transport.instance_variable_get(:@retry_policy)
-
-              expect(retry_policy.retry_delay_in_seconds({ 'Retry-After' => '2' })).to eq(0.1)
+            it 'rejects attempts to disable the server delay floor' do
+              expect {
+                Configuration.new(write_key: 'k', data_plane_url: 'https://example.test', respect_retry_after: false)
+              }.to raise_error(ArgumentError, /respect_retry_after/)
             end
           end
         end
