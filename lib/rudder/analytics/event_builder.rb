@@ -28,13 +28,17 @@ module Rudder
       private
 
       def apply_hook(original)
-        result = @hook.call(copy(original))
-        return if result.nil?
+        result = @hook.call(copy_event(original))
+        if result.nil?
+          logger.debug("before_enqueue dropped #{original[:type]} event #{original[:messageId]}")
+          return
+        end
 
         FieldParser.validate_event!(result)
         restore_metadata(result, original)
       rescue StandardError => e
-        logger.error("before_enqueue failed: #{e}")
+        action = @policy == :drop ? 'dropping the event' : 'sending the original event'
+        logger.error("before_enqueue failed for #{original[:type]} event #{original[:messageId]}, #{action}. #{e}")
         return if @policy == :drop
 
         FieldParser.validate_event!(original)
@@ -49,15 +53,6 @@ module Rudder
         result[:context][:library] = library
         result[:messageId] = original[:messageId] if result[:messageId].to_s.empty?
         result
-      end
-
-      def copy(value)
-        case value
-        when Hash then value.transform_values { |item| copy(item) }
-        when Array then value.map { |item| copy(item) }
-        when String then value.dup
-        else value
-        end
       end
     end
   end

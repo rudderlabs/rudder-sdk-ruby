@@ -80,6 +80,15 @@ module Rudder
         (colon ? UTC_OFFSET_WITH_COLON : UTC_OFFSET_WITHOUT_COLON) % [(seconds < 0 ? '-' : '+'), (seconds.abs / 3600), ((seconds.abs % 3600) / 60)]
       end
 
+      def copy_event(value)
+        case value
+        when Hash then value.transform_values { |item| copy_event(item) }
+        when Array then value.map { |item| copy_event(item) }
+        when String then value.dup
+        else value
+        end
+      end
+
       def check_string(obj, name)
         raise ArgumentError, "#{name} must be a String" unless obj.is_a? String
       end

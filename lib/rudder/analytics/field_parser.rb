@@ -93,7 +93,7 @@ module Rudder
 
           name = fields[:name] || ''
           properties = common[:properties] || {}
-          properties = properties.merge({ :name => name })
+          properties = properties.merge({ :name => name }) if properties.is_a?(Hash)
 
           common.merge({
             :type => 'page',
@@ -112,7 +112,7 @@ module Rudder
 
           name = fields[:name]
           properties = common[:properties] || {}
-          properties = properties.merge({ :name => name })
+          properties = properties.merge({ :name => name }) if properties.is_a?(Hash)
 
           category = fields[:category]
 
@@ -151,9 +151,16 @@ module Rudder
             key = event[:type] == 'alias' ? :previousId : :groupId
             check_presence!(event[key], key)
             check_string(event[key], key)
-          when 'identify', 'page' then nil
+          when 'identify'
+            validate_identify!(event)
+          when 'page' then nil
           else raise ArgumentError, 'Unknown event type'
           end
+        end
+
+        def validate_identify!(event)
+          traits = event.dig(:context, :traits)
+          check_is_hash!(traits, 'traits') if traits
         end
 
         def validate_fields!(fields)

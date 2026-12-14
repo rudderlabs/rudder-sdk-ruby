@@ -51,4 +51,19 @@ RSpec.describe Rudder::Analytics::EventBuilder do
     expect(analytics.test_queue.count).to eq(0)
     expect { client(before_enqueue: ->(_) { false }).track({}) }.to raise_error(ArgumentError)
   end
+
+  it 'validates identify traits in context after the hook' do
+    analytics = client(before_enqueue: ->(event) { event })
+    expect { analytics.identify(user_id: 'u', traits: 'invalid') }.to raise_error(ArgumentError, /traits/)
+  end
+
+  %i[page screen].each do |type|
+    it "allows a hook to repair #{type} properties before validation" do
+      input = { user_id: 'u', name: 'home', properties: 'invalid' }
+      original = client(before_enqueue: ->(event) { event })
+      expect { original.public_send(type, input) }.to raise_error(ArgumentError, /properties/)
+      repair = client(before_enqueue: ->(event) { event.merge(properties: { name: event[:name] }) })
+      expect(repair.public_send(type, input)).to be(true)
+    end
+  end
 end
