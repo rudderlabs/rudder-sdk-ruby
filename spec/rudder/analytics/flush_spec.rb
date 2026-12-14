@@ -6,10 +6,16 @@ RSpec.describe 'queued flush deadline (SDK-DELIVERY-SERVER-004)' do
   it 'hands off each new failure once, in order, even while the first callback blocks' do
     stub_const('Rudder::Analytics::Client::FLUSH_TIMEOUT', 0.02)
     reports = Queue.new
+    properties = Queue.new
     gate = Queue.new
     started = Queue.new
     unblock = Queue.new
     settings = { :write_key => 'key', :data_plane_url => 'https://example.test', :retries => 3,
+                 :on_error_with_messages => proc do |_, _, messages|
+                   data = messages.first[:properties]
+                   properties << data['plan']&.dup
+                   data['plan']&.clear
+                 end,
                  :on_error => proc do |_, error|
                    reports << error.response
                    unblock.pop if error.response.attempts == 1
@@ -29,7 +35,7 @@ RSpec.describe 'queued flush deadline (SDK-DELIVERY-SERVER-004)' do
       delivery.classify(429, 'last', 'Too many requests', {}, nil)
     end
     client = Rudder::Analytics.new(settings)
-    client.track(:user_id => 'u', :event => 'test')
+    client.track(:user_id => 'u', :event => 'test', :properties => { 'plan' => String.new('trial') })
     Timeout.timeout(3) do
       started.pop
       expect(client.flush).to be_nil
@@ -47,6 +53,7 @@ RSpec.describe 'queued flush deadline (SDK-DELIVERY-SERVER-004)' do
       last = reports.pop
       expect([last.status, last.kind, last.final?]).to eq([429, :retry_exhausted, true])
       client.flush
+      expect(3.times.map { properties.pop }).to eq(%w[trial trial trial])
       expect(reports).to be_empty
     end
   ensure

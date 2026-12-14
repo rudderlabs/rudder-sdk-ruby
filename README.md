@@ -122,6 +122,28 @@ Callback parameters:
 
 The SDK does not retry an oversized event. Reduce its size before sending it again.
 
+### Waiting for a failure report during shutdown
+
+A flush can return at its deadline before a queued error callback runs.
+Ruby can stop that callback when the process exits. If a script needs to wait for an expected report,
+signal an application-owned queue from the callback. Give the wait its own finite budget.
+This optional wait is separate from the SDK's 45-second flush limit.
+
+```ruby
+reports = Queue.new
+client = Rudder::Analytics.new(
+  write_key: ENV.fetch('RUDDER_WRITE_KEY'),
+  data_plane_url: ENV.fetch('RUDDER_DATA_PLANE_URL'),
+  on_error: proc { |_status, error| reports << error.response }
+)
+client.track(user_id: '42', event: 'Trial Started')
+client.flush
+report = reports.pop(timeout: 1)
+warn report.kind.to_s if report
+```
+
+A missing report can mean success or a pending delivery. Use the direct client when the script must know the delivery result.
+
 ## Sending events
 
 Refer to the [RudderStack Ruby SDK documentation](https://www.rudderstack.com/docs/sources/event-streams/sdks/rudderstack-ruby-sdk/) for more information on the supported event types.

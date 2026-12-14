@@ -57,7 +57,7 @@ module Rudder
       def report_after(previous, response, messages)
         Thread.new do
           previous&.join
-          notify(response, JSON.parse(JSON.generate(messages), :symbolize_names => true))
+          notify(response, copy_event(messages))
         end
       end
 
