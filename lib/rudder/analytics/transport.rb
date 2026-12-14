@@ -33,14 +33,26 @@ module Rudder
         @http.max_retries = 0
       end
 
-      def send(write_key, batch)
+      def send(write_key, batch, &)
         if stub
           logger.debug("stubbed request to #{@path}")
           return Response.new(200, '{}')
         end
 
+        blocked = wait_for_cooldown
+        return blocked if blocked
+
         payload, headers = encoded_payload(:batch => batch.messages)
-        wait_for_cooldown
+        deliver(write_key, payload, headers, &)
+      end
+
+      def shutdown
+        @http.finish if @http.started?
+      end
+
+      private
+
+      def deliver(write_key, payload, headers)
         delivery = Delivery.new(@config)
         loop do
           budget = [delivery.remaining, 10].min
@@ -55,12 +67,6 @@ module Rudder
           pause(delivery, outcome.last)
         end
       end
-
-      def shutdown
-        @http.finish if @http.started?
-      end
-
-      private
 
       def perform_request(key, payload, headers, budget)
         request = Net::HTTP::Post.new(@path, headers)
@@ -93,6 +99,12 @@ module Rudder
         return unless @resume_at
 
         delay = @resume_at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        # A server floor cannot be shortened. If no bounded wait can cover it,
+        # report the unsent batch without consuming an attempt or clearing the floor.
+        if delay * 1000 >= @config.max_elapsed_retry_time
+          return Response.new(429, 'Source cooldown exceeds the wait budget', :kind => :rate_limited,
+                                                                              :retry_reason => 'server-429', :next_delay_ms => (delay * 1000).ceil)
+        end
         while delay.positive?
           sleep([delay, 60].min)
           delay = @resume_at - Process.clock_gettime(Process::CLOCK_MONOTONIC)

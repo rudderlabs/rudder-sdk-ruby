@@ -62,7 +62,7 @@ module Rudder
 
       def configure_retry(settings)
         validate_options(settings)
-        configure_limits(settings)
+        configure_limits(settings.compact)
       end
 
       def validate_options(settings)

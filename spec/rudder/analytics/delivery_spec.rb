@@ -90,3 +90,26 @@ RSpec.describe Rudder::Analytics::HttpAttempt do
     end
   end
 end
+
+RSpec.describe 'queued retry configuration' do
+  let(:settings) { { :write_key => 'key', :data_plane_url => 'https://example.test' } }
+
+  it 'uses the default for an explicitly nil retry limit' do
+    options = settings.merge(:retries => nil, :max_retry_delay => nil, :retry_jitter_ratio => nil)
+    config = Rudder::Analytics::Configuration.new(options)
+    expect([config.retries, config.max_retry_delay, config.retry_jitter_ratio]).to eq([10, 30_000, 0.2])
+  end
+
+  it 'does not block or send early during an excessive server cooldown' do
+    transport = Rudder::Analytics::Transport.new(Rudder::Analytics::Configuration.new(settings))
+    batch = double(:messages => [{ :messageId => 'one' }])
+    expect(transport).not_to receive(:sleep)
+    expect(transport).to receive(:perform_request).once.and_return([429, '', 'Busy', { 'retry-after' => '3600' }, nil])
+    expect(transport.send('key', batch).kind).to eq(:retry_exhausted)
+    2.times do
+      result = transport.send('key', double(:messages => [{ :messageId => 'two' }]))
+      expect([result.kind, result.attempts, result.status]).to eq([:rate_limited, 0, 429])
+      expect(result.next_delay_ms).to be > 3_500_000
+    end
+  end
+end
