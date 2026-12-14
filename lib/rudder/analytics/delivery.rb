@@ -12,6 +12,7 @@ module Rudder
       def initialize(config)
         @policy = RetryPolicy.from_config(config)
         @attempts = 0
+        @status = -1
         @started_at = now
         @deadline = @started_at + (config.max_elapsed_retry_time / 1000.0)
         @blocking_limit = config.max_blocking_retry_delay

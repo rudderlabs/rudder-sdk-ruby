@@ -40,10 +40,10 @@ module Rudder
         end
 
         blocked = wait_for_cooldown
-        return blocked if blocked
+        return finish_delivery(blocked) if blocked
 
         payload, headers = encoded_payload(:batch => batch.messages)
-        deliver(write_key, payload, headers, &)
+        finish_delivery(deliver(write_key, payload, headers, &))
       end
 
       def shutdown
@@ -51,6 +51,16 @@ module Rudder
       end
 
       private
+
+      # Keep failures visible with the default no-op callbacks. Raw response
+      # bodies, credentials and exception messages can contain customer data.
+      def finish_delivery(result)
+        unless result.success?
+          logger.error("Delivery failed: #{result.kind}, status #{result.status}, " \
+                       "reason #{result.retry_reason}, attempts #{result.attempts}")
+        end
+        result
+      end
 
       def deliver(write_key, payload, headers)
         delivery = Delivery.new(@config)

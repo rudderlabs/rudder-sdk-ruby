@@ -95,7 +95,7 @@ RSpec.describe 'queued retry configuration' do
   let(:settings) { { :write_key => 'key', :data_plane_url => 'https://example.test' } }
 
   it 'uses the default for an explicitly nil retry limit' do
-    options = settings.merge(:retries => nil, :max_retry_delay => nil, :retry_jitter_ratio => nil)
+    options = settings.merge(:max_blocking_retry_delay => nil, :retries => nil, :max_retry_delay => nil, :retry_jitter_ratio => nil)
     config = Rudder::Analytics::Configuration.new(options)
     expect([config.retries, config.max_retry_delay, config.retry_jitter_ratio]).to eq([10, 30_000, 0.2])
   end
@@ -110,6 +110,17 @@ RSpec.describe 'queued retry configuration' do
       result = transport.send('key', double(:messages => [{ :messageId => 'two' }]))
       expect([result.kind, result.attempts, result.status]).to eq([:rate_limited, 0, 429])
       expect(result.next_delay_ms).to be > 3_500_000
+    end
+  end
+
+  [400, -1].each do |status|
+    it "logs a terminal status #{status} without sensitive diagnostics" do
+      transport = Rudder::Analytics::Transport.new(Rudder::Analytics::Configuration.new(settings))
+      exception = ArgumentError.new('private detail') if status == -1
+      allow(transport).to receive(:perform_request).and_return([status, 'private detail', nil, {}, exception])
+      expect(transport.logger).to receive(:error).once.with(/terminal, status #{status}, reason [a-z0-9-]+, attempts 1\z/)
+      result = transport.send('key', double(:messages => [{ :messageId => 'one' }]))
+      expect(result.error).to eq('private detail')
     end
   end
 end
