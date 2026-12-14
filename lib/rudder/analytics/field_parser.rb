@@ -13,11 +13,11 @@ module Rudder
         #
         # - "event"
         # - "properties"
-        def parse_for_track(fields)
-          common = parse_common_fields(fields)
+        def parse_for_track(fields, validate: true)
+          common = parse_common_fields(fields, :validate => validate)
 
           event = fields[:event]
-          check_presence!(event, 'event')
+          check_presence!(event, 'event') if validate
 
           common.merge({
             :type => 'track',
@@ -28,8 +28,8 @@ module Rudder
         # In addition to the common fields, identify accepts:
         #
         # - "traits"
-        def parse_for_identify(fields)
-          common = parse_common_fields(fields)
+        def parse_for_identify(fields, validate: true)
+          common = parse_common_fields(fields, :validate => validate)
 
           # add the traits if present
           if fields[:traits]
@@ -49,12 +49,12 @@ module Rudder
         # In addition to the common fields, alias accepts:
         #
         # - "previous_id"
-        def parse_for_alias(fields)
-          common = parse_common_fields(fields)
+        def parse_for_alias(fields, validate: true)
+          common = parse_common_fields(fields, :validate => validate)
 
           previous_id = fields[:previous_id]
-          check_presence!(previous_id, 'previous_id')
-          check_string(previous_id, 'previous_id')
+          check_presence!(previous_id, 'previous_id') if validate
+          check_string(previous_id, 'previous_id') if validate
 
           common.merge({
             :type => 'alias',
@@ -66,12 +66,12 @@ module Rudder
         #
         # - "group_id"
         # - "traits"
-        def parse_for_group(fields)
-          common = parse_common_fields(fields)
+        def parse_for_group(fields, validate: true)
+          common = parse_common_fields(fields, :validate => validate)
 
           group_id = fields[:group_id]
-          check_presence!(group_id, 'group_id')
-          check_string(group_id, 'group_id')
+          check_presence!(group_id, 'group_id') if validate
+          check_string(group_id, 'group_id') if validate
 
           group_data = {
             :type => 'group',
@@ -88,8 +88,8 @@ module Rudder
         #
         # - "name"
         # - "properties"
-        def parse_for_page(fields)
-          common = parse_common_fields(fields)
+        def parse_for_page(fields, validate: true)
+          common = parse_common_fields(fields, :validate => validate)
 
           name = fields[:name] || ''
           properties = common[:properties] || {}
@@ -107,8 +107,8 @@ module Rudder
         #
         # - "name"
         # - "properties"
-        def parse_for_screen(fields)
-          common = parse_common_fields(fields)
+        def parse_for_screen(fields, validate: true)
+          common = parse_common_fields(fields, :validate => validate)
 
           name = fields[:name]
           properties = common[:properties] || {}
@@ -116,7 +116,7 @@ module Rudder
 
           category = fields[:category]
 
-          check_presence!(name, 'name')
+          check_presence!(name, 'name') if validate
 
           parsed = common.merge({
             :type => 'screen',
@@ -130,11 +130,40 @@ module Rudder
           parsed
         end
 
+        # A hook may supply missing required fields or change the event type.
+        def validate_event!(event)
+          raise ArgumentError, 'Expected a Hash' unless event.is_a?(Hash)
+
+          check_user_id!(:user_id => event[:userId], :anonymous_id => event[:anonymousId])
+          %i[userId anonymousId].each { |key| check_string(event[key], key) if event[key] }
+          %i[context properties traits].each { |key| check_is_hash!(event[key], key) if event[key] }
+          validate_type!(event)
+          JSON.generate(event)
+        end
+
         private
 
-        def parse_common_fields(fields) # rubocop:disable Metrics/AbcSize Metrics/CyclomaticComplexity Metrics/PerceivedComplexity
-          check_user_id! fields
+        def validate_type!(event)
+          case event[:type]
+          when 'track' then check_presence!(event[:event], 'event')
+          when 'screen' then check_presence!(event[:name], 'name')
+          when 'alias', 'group'
+            key = event[:type] == 'alias' ? :previousId : :groupId
+            check_presence!(event[key], key)
+            check_string(event[key], key)
+          when 'identify', 'page' then nil
+          else raise ArgumentError, 'Unknown event type'
+          end
+        end
 
+        def validate_fields!(fields)
+          check_user_id!(fields)
+          %i[user_id anonymous_id].each { |key| check_string(fields[key], key.to_s) if fields[key] }
+          %i[properties traits].each { |key| check_is_hash!(fields[key], key.to_s) if fields[key] }
+        end
+
+        def parse_common_fields(fields, validate:)
+          validate_fields!(fields) if validate
           current_time = Time.now.utc
           timestamp = fields[:timestamp] || current_time
           check_timestamp! timestamp
@@ -152,30 +181,15 @@ module Rudder
             :channel => 'server'
           }
 
-          # add the userId if present
-          if fields[:user_id]
-            check_string(fields[:user_id], 'user_id')
-            parsed = parsed.merge({ :userId => fields[:user_id] })
-          end
-          # add the anonymousId if present
-          if fields[:anonymous_id]
-            check_string(fields[:anonymous_id], 'anonymous_id')
-            parsed = parsed.merge({ :anonymousId => fields[:anonymous_id] })
-          end
-          # add the properties if present
-          if fields[:properties]
-            properties = fields[:properties]
-            check_is_hash!(properties, 'properties')
-            isoify_dates! properties
-            parsed = parsed.merge({ :properties => properties })
-          end
-          # add the traits if present
-          if fields[:traits]
-            traits = fields[:traits]
-            check_is_hash!(traits, 'traits')
-            isoify_dates! traits
-            # remove top level traits
-            # parsed = parsed.merge({ :traits => traits })
+          add_optional_fields(parsed, fields)
+        end
+
+        def add_optional_fields(parsed, fields)
+          parsed[:userId] = fields[:user_id] if fields[:user_id]
+          parsed[:anonymousId] = fields[:anonymous_id] if fields[:anonymous_id]
+          parsed[:properties] = fields[:properties] if fields[:properties]
+          %i[properties traits].each do |key|
+            isoify_dates!(fields[key]) if fields[key].is_a?(Hash)
           end
           parsed
         end

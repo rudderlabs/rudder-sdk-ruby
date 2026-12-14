@@ -7,16 +7,15 @@ module Rudder
     class Configuration
       include Rudder::Analytics::Utils
 
-      attr_reader :write_key, :data_plane_url, :on_error, :on_error_with_messages, :stub, :gzip, :ssl, :batch_size,
-                  :test, :max_queue_size, :backoff_policy, :retries, :retry_base_delay, :max_retry_delay,
-                  :retry_jitter_ratio, :respect_retry_after
+      attr_reader :write_key, :data_plane_url, :on_error, :on_error_with_messages, :stub, :gzip, :ssl, :batch_size, :test, :max_queue_size, :backoff_policy, :retries, :retry_base_delay,
+                  :max_retry_delay, :retry_jitter_ratio, :respect_retry_after, :before_enqueue, :before_enqueue_on_error
 
-      def initialize(settings = {})
+      def initialize(settings = {}, mode = :queued)
         symbolized_settings = symbolize_keys(settings)
 
+        configure_hook(symbolized_settings)
+        @mode = mode
         @test = symbolized_settings[:test]
-        @write_key = symbolized_settings[:write_key]
-        @data_plane_url = symbolized_settings[:data_plane_url]
         @max_queue_size = symbolized_settings[:max_queue_size] || Defaults::Queue::MAX_SIZE
         @ssl = symbolized_settings[:ssl]
         @on_error = symbolized_settings[:on_error] || proc { |status, error| }
@@ -26,13 +25,28 @@ module Rudder
         @gzip = symbolized_settings[:gzip]
         @backoff_policy = symbolized_settings[:backoff_policy]
         configure_retry(symbolized_settings)
-        raise ArgumentError, 'Missing required option :write_key' \
-          unless @write_key
-        raise ArgumentError, 'Data plane url must be initialized' \
-          unless @data_plane_url
+        configure_credentials(symbolized_settings)
+      end
+
+      def direct?
+        @mode == :direct
       end
 
       private
+
+      def configure_credentials(settings)
+        @write_key = settings[:write_key]
+        @data_plane_url = settings[:data_plane_url]
+        raise ArgumentError, 'Missing required option :write_key' unless @write_key.is_a?(String) && !@write_key.strip.empty?
+        raise ArgumentError, 'Missing required option :data_plane_url' unless @data_plane_url.is_a?(String) && !@data_plane_url.strip.empty?
+      end
+
+      def configure_hook(settings)
+        @before_enqueue = settings[:before_enqueue]
+        @before_enqueue_on_error = settings.fetch(:before_enqueue_on_error, :send)
+        raise ArgumentError, 'before_enqueue must be callable' unless @before_enqueue.nil? || @before_enqueue.respond_to?(:call)
+        raise ArgumentError, 'before_enqueue_on_error must be :send or :drop' unless %i[send drop].include?(@before_enqueue_on_error)
+      end
 
       def configure_retry(settings)
         @retries = settings[:retries]
