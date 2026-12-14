@@ -65,6 +65,14 @@ module Rudder
       @builder = Analytics::EventBuilder.new(@config)
     end
 
+    # @!method track(attrs)
+    # @!method identify(attrs)
+    # @!method page(attrs)
+    # @!method screen(attrs)
+    # @!method group(attrs)
+    # @!method alias(attrs)
+    #   @param attrs [Hash] event fields
+    #   @return [Analytics::Response] result of this blocking call
     EVENTS.each do |type|
       define_method(type) do |attrs|
         batch { |actions| actions.public_send(type, attrs) }
