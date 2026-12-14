@@ -2,9 +2,8 @@ name: 'Tests & Coverage'
 on:
   workflow_dispatch:
   push:
-    branches: ['master']
+    branches: ['master', 'v4.0.0']
   pull_request:
-    branches: ['master']
     types: ['opened', 'reopened', 'synchronize']
 
 permissions:
@@ -16,7 +15,6 @@ jobs:
       contents: read  # for actions/checkout to fetch code
       pull-requests: read  # for SonarSource/sonarqube-scan-action to determine which PR to decorate
     name: 'Tests & Coverage'
-    # Ruby 2.7.6 setup fails on Ubuntu 26.04; same runner as build-and-quality-checks.yml.
     runs-on: ubuntu-24.04
     steps:
       - name: Harden the runner (Audit all outbound calls)

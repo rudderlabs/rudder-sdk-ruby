@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-return if ENV['LEGACY_RUBY_SPECS'] == '1'
+return if ENV['RUNTIME_SPECS'] == '1'
 
 require 'simplecov'
 require 'simplecov_json_formatter'

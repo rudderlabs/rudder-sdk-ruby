@@ -23,9 +23,9 @@ module Rudder
       @client = Rudder::Analytics::Client.new options
     end
 
-    def method_missing(message, *args, &block)
+    def method_missing(message, *, &)
       if @client.respond_to? message
-        @client.send message, *args, &block
+        @client.send(message, *, &)
       else
         super
       end

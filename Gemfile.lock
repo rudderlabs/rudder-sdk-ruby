@@ -2,6 +2,7 @@ PATH
   remote: .
   specs:
     rudder-sdk-ruby (3.2.2)
+      logger (>= 1.5, < 2)
 
 GEM
   remote: https://rubygems.org/
