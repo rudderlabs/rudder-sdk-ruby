@@ -1,0 +1,65 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'rudder-sdk-ruby'
+
+RSpec.describe Rudder::SyncAnalytics do
+  let(:options) { { :write_key => 'key', :data_plane_url => 'https://example.test', :stub => true } }
+  let(:client) { described_class.new(options) }
+
+  { :track => { :event => 'click' }, :identify => {}, :alias => { :previous_id => 'old' },
+    :page => { :name => 'home' }, :screen => { :name => 'home' }, :group => { :group_id => 'g' } }.each do |type, attrs|
+    it "returns delivery status for #{type}" do
+      expect(Net::HTTP).not_to receive(:start)
+      response = client.public_send(type, attrs.merge(:user_id => 'u'))
+      expect(response).to be_a(Rudder::Analytics::Response)
+      expect(response).to be_success
+      expect(client.flush).to be_nil
+    end
+  end
+
+  it 'sends a single batch with batch overrides applied before the hook' do
+    transport = double(:shutdown => nil)
+    allow(Rudder::Analytics::Transport).to receive(:new).and_return(transport)
+    options[:before_enqueue] = proc { |event| event unless event[:event] == 'skip' }
+    expect(transport).to receive(:send).once do |key, batch|
+      expect(key).to eq('key')
+      expect(batch.messages.map { |m| m[:type] }).to eq(%w[identify track])
+      expect(batch.messages.last[:context]).to include(:locale => 'en', :ip => '127.0.0.1', :library => a_kind_of(Hash))
+      expect(batch.messages.last[:integrations]).to eq(:All => false)
+      Rudder::Analytics::Response.new(202)
+    end
+    response = client.batch do |b|
+      b.context = { :locale => 'en' }
+      b.integrations = { :All => false }
+      b.identify(:user_id => 'u')
+      b.track(:user_id => 'u', :event => 'skip')
+      b.track(:user_id => 'u', :event => 'click', :context => { :locale => 'fr', :ip => '127.0.0.1' }, :integrations => { :All => true })
+    end
+    expect(response.status).to eq(202)
+    expect(transport).to have_received(:shutdown)
+  end
+
+  it 'distinguishes a dropped event from an empty block' do
+    options[:before_enqueue] = proc {}
+    expect(Rudder::Analytics::Transport).not_to receive(:new)
+    expect(client.track(:user_id => 'u', :event => 'test').kind).to eq(:dropped)
+    expect { client.batch { nil } }.to raise_error(ArgumentError)
+  end
+
+  it 'rejects invalid and oversized events before sending' do
+    expect(Rudder::Analytics::Transport).not_to receive(:new)
+    expect { client.track(:user_id => 'u') }.to raise_error(ArgumentError)
+    expect { client.track(:user_id => 'u', :event => 'é' * 20_000) }.to raise_error(ArgumentError)
+    expect do
+      client.batch { |b| 18.times { b.track(:user_id => 'u', :event => 'x' * 30_000) } }
+    end.to raise_error(ArgumentError, /batch size/)
+  end
+
+  it 'rejects options from other delivery profiles at construction' do
+    %i[batch_size max_queue_size on_error on_error_with_messages test max_retries logger http_options retry_enabled respect_retry_after].each do |key|
+      expect { described_class.new(options.merge(key => false)) }.to raise_error(ArgumentError, /#{key}/)
+    end
+    expect { Rudder::Analytics.new(options.merge(:max_blocking_retry_delay => 100)) }.to raise_error(ArgumentError)
+  end
+end

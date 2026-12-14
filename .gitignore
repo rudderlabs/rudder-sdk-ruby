@@ -13,3 +13,4 @@ local_config.yaml
 .scannerwork/
 *.gem
 example/*.rb
+!example/sync.rb

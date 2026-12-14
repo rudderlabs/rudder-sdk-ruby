@@ -68,7 +68,8 @@ module Rudder
 
       def validate_options(settings)
         removed = settings.keys & %i[retry_enabled respect_retry_after]
-        raise ArgumentError, "Unsupported retry options: #{removed.join(', ')}" unless removed.empty?
+        removed += settings.keys & %i[max_queue_size batch_size test on_error on_error_with_messages max_retries logger http_options] if direct?
+        raise ArgumentError, "Unsupported options: #{removed.join(', ')}" unless removed.empty?
         raise ArgumentError, 'max_blocking_retry_delay is direct only' if !direct? && settings.has_key?(:max_blocking_retry_delay)
       end
 

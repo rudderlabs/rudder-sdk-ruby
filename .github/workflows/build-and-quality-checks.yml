@@ -58,3 +58,7 @@ jobs:
         env:
           RUNTIME_SPECS: '1'
         run: rspec --pattern 'spec/rudder/**/*_spec.rb'
+      - name: Check delivery against a local HTTP server
+        run: |
+          gem install --no-document webrick -v '~> 1.9'
+          rspec spec/integration/retry_contract_spec.rb
