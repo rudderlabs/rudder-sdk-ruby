@@ -4,6 +4,16 @@ require 'json'
 
 module Rudder
   class Analytics
+    # Retain the two existing string callback signatures.
+    class DeliveryError < String
+      attr_reader :response
+
+      def initialize(response)
+        @response = response
+        super(response.error.to_s)
+      end
+    end
+
     class Response
       attr_reader :status, :error, :status_text, :kind, :attempts, :retry_reason, :retry_after_ms, :elapsed_ms, :next_delay_ms
 
@@ -25,6 +35,13 @@ module Rudder
 
       def final?
         kind != :retrying
+      end
+
+      def at_handoff(started_at)
+        elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
+        self.class.new(status, error, :status_text => status_text, :kind => kind, :attempts => attempts,
+                                      :retry_reason => retry_reason, :retry_after_ms => retry_after_ms,
+                                      :next_delay_ms => next_delay_ms, :elapsed_ms => (elapsed * 1000).floor)
       end
 
       def reason

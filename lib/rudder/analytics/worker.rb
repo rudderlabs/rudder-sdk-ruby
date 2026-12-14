@@ -12,22 +12,9 @@ module Rudder
       include Rudder::Analytics::Defaults
       include Rudder::Analytics::Logging
 
-      # public: Creates a new worker
-      #
-      # The worker continuously takes messages off the queue
-      # and makes requests to the segment.io api
-      #
-      # queue   - Queue synchronized between client and worker
-      # write_key  - String of the project's Write key
-      # options - Hash of worker options
-      #           batch_size - Fixnum of how many items to send in a batch
-      #           on_error   - Proc of what to do on an error
-      #
       def initialize(queue, config)
         @queue = queue
-        @data_plane_url = config.data_plane_url
         @write_key = config.write_key
-        @ssl = config.ssl
         @on_error = config.on_error
         @on_error_with_messages = config.on_error_with_messages
         @batch = MessageBatch.new(config.batch_size)
@@ -35,40 +22,65 @@ module Rudder
         @transport = Transport.new(config)
       end
 
-      # public: Continuously runs the loop to check for new events
-      #
       def run
-        until Thread.current[:should_exit]
-          return if @queue.empty?
-
-          @lock.synchronize do
-            consume_message_from_queue! until @batch.full? || @queue.empty?
-          end
-          next if @batch.empty?
-
-          # res = Request.new(:data_plane_url => @data_plane_url, :ssl => @ssl).post @write_key, @batch
-          res = @transport.send @write_key, @batch
-          unless success_status?(res.status)
-            @on_error.call(res.status, res.error)
-            @on_error_with_messages.call(res.status, res.error, @batch.messages)
-          end
-
-          @lock.synchronize { @batch.clear }
+        until Thread.current[:should_exit] || @queue.empty?
+          @lock.synchronize { @busy = true }
+          consume_message_from_queue! until @batch.full? || @queue.empty?
+          deliver unless @batch.empty?
+          @batch.clear
+          @lock.synchronize { @busy = false }
         end
       ensure
+        @lock.synchronize { @busy = false }
         @transport.shutdown
       end
 
-      # public: Check whether we have outstanding requests.
-      #
       def is_requesting?
-        @lock.synchronize { !@batch.empty? }
+        @lock.synchronize { !!@busy }
+      end
+
+      # Only one batch can be in flight. Its attempt budget bounds the number
+      # of pending notifications. Never run callbacks under the worker lock.
+      def report_pending
+        @lock.synchronize do
+          return unless @pending
+
+          failure, started_at = @pending
+          @pending = nil
+          response = failure.at_handoff(started_at)
+          @reporter = report_after(@reporter, response, @batch.messages.dup)
+        end
       end
 
       private
 
-      def success_status?(status)
-        status >= 200 && status < 300
+      def report_after(previous, response, messages)
+        Thread.new do
+          previous&.join
+          notify(response, JSON.parse(JSON.generate(messages), :symbolize_names => true))
+        end
+      end
+
+      def deliver
+        response = @transport.send(@write_key, @batch) do |delivery|
+          @lock.synchronize { @pending = [delivery.result(:retrying), delivery.started_at] }
+        end
+        @lock.synchronize { @pending = nil }
+        @reporter&.join
+        @reporter = nil
+        notify(response, @batch.messages.dup) unless response.success?
+      end
+
+      def notify(response, messages)
+        error = DeliveryError.new(response)
+        invoke(@on_error, response.status, error)
+        invoke(@on_error_with_messages, response.status, error, messages)
+      end
+
+      def invoke(callback, *)
+        callback.call(*)
+      rescue StandardError => e
+        logger.error("Delivery callback failed: #{e.class}")
       end
 
       def consume_message_from_queue!
@@ -76,11 +88,9 @@ module Rudder
         @batch << message
       rescue MessageBatch::MessageTooLargeError => e
         logger.error(e.message)
-        @on_error.call(-1, e.message)
-        @on_error_with_messages.call(-1, e.message, [message])
+        notify(Response.new(-1, e.message), [message])
       rescue MessageBatch::JSONGenerationError => e
-        @on_error.call(-1, e.to_s)
-        @on_error_with_messages.call(-1, e.to_s, [])
+        notify(Response.new(-1, e.to_s), [])
       end
     end
   end
