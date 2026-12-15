@@ -32,7 +32,16 @@ module Rudder
       def validate!
         raise ArgumentError, 'A batch must contain at least one action' unless @submitted
 
-        bytes = JSON.generate(:batch => messages.messages).bytesize
+        # A caller can edit nested properties after adding an event. Measure
+        # the final JSON for each event and count the envelope and separators.
+        bytes = JSON.generate(:batch => []).bytesize
+        messages.messages.each_with_index do |message, index|
+          size = JSON.generate(message).bytesize
+          raise ArgumentError, 'a message exceeded the maximum allowed size' if size > Analytics::Defaults::Message::MAX_BYTES
+
+          bytes += size
+          bytes += 1 unless index.zero?
+        end
         raise ArgumentError, 'Max batch size is 500 KB' if bytes > Analytics::Defaults::MessageBatch::MAX_BYTES
       end
     end

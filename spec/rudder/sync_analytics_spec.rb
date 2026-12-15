@@ -56,6 +56,17 @@ RSpec.describe Rudder::SyncAnalytics do
     end.to raise_error(ArgumentError, /batch size/)
   end
 
+  it 'checks event size again when caller-owned fields change before the batch closes' do
+    properties = { :note => 'small' }
+    expect(Rudder::Analytics::Transport).not_to receive(:new)
+    expect do
+      client.batch do |batch|
+        batch.track(:user_id => 'u', :event => 'click', :properties => properties)
+        properties[:note] = 'é' * 20_000
+      end
+    end.to raise_error(ArgumentError, /message.*size/)
+  end
+
   it 'rejects options from other delivery profiles at construction' do
     %i[batch_size max_queue_size on_error on_error_with_messages test max_retries logger http_options retry_enabled respect_retry_after].each do |key|
       expect { described_class.new(options.merge(key => false)) }.to raise_error(ArgumentError, /#{key}/)
