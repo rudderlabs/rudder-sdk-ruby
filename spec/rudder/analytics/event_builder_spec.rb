@@ -144,6 +144,20 @@ RSpec.describe Rudder::Analytics::EventBuilder do
     expect { fallback.track(attrs.merge(user_id: false)) }.to raise_error(ArgumentError)
   end
 
+  it 'lets identify hooks redact top-level traits over string-keyed context defaults' do
+    hook = lambda do |event|
+      event[:context][:traits].delete(:secret)
+      event
+    end
+    %i[send drop].each do |policy|
+      analytics = client(before_enqueue: hook, before_enqueue_on_error: policy)
+      analytics.identify(user_id: 'u', context: { 'traits' => { plan: 'old' } }, traits: { secret: 'private', plan: 'new' })
+      context = analytics.test_queue.identify.first.fetch(:context)
+      expect(context).not_to have_key('traits')
+      expect(context[:traits]).to eq(plan: 'new')
+    end
+  end
+
   it 'applies batch context after identify enrichment and before the hook' do
     seen = []
     config = Rudder::Analytics::Configuration.new(settings.merge(before_enqueue: ->(event) { event.tap { seen << event } }))

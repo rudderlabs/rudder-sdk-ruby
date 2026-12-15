@@ -33,14 +33,11 @@ module Rudder
         def parse_for_identify(fields, validate: true)
           common = parse_common_fields(fields, :validate => validate)
 
-          # add the traits if present
+          # A caller's top-level traits replace either context spelling
+          # before batch overrides and hook validation.
           if fields[:traits]
-            traits = fields[:traits]
-            context = common[:context].merge({ :traits => traits })
-
-            common = common.merge({
-              :context => context
-            })
+            common[:context].delete('traits')
+            common[:context][:traits] = fields[:traits]
           end
 
           common.merge({
