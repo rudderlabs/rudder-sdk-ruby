@@ -66,4 +66,35 @@ RSpec.describe Rudder::Analytics::EventBuilder do
       expect(repair.public_send(type, input)).to be(true)
     end
   end
+
+  it 'restores reserved fields without duplicating their JSON keys' do
+    analytics = client(before_enqueue: lambda { |event|
+      event.merge('channel' => 'browser', context: { 'library' => { 'name' => 'other' }, 'locale' => 'en' })
+    })
+    analytics.track(attrs)
+    event = analytics.test_queue.track.first
+    expect(event).not_to have_key('channel')
+    expect(event[:context]).not_to have_key('library')
+    expect(JSON.parse(JSON.generate(event))['context']).to include('locale' => 'en', 'library' => a_hash_including('name' => 'rudderanalytics-ruby'))
+  end
+
+  it 'applies the hook error policy to a false identifier' do
+    invalid = ->(event) { event.merge(userId: false) }
+    drop = client(before_enqueue: invalid, before_enqueue_on_error: :drop)
+    drop.track(attrs)
+    expect(drop.test_queue.count).to eq(0)
+    fallback = client(before_enqueue: invalid)
+    fallback.track(attrs)
+    expect(fallback.test_queue.track.first[:userId]).to eq('user')
+    expect { fallback.track(attrs.merge(user_id: false)) }.to raise_error(ArgumentError)
+  end
+
+  it 'applies batch context after identify enrichment and before the hook' do
+    seen = []
+    config = Rudder::Analytics::Configuration.new(settings.merge(before_enqueue: ->(event) { seen << event; event }))
+    builder = described_class.new(config)
+    result = builder.build(:identify, { user_id: 'u', traits: { plan: 'event' } }, { traits: { plan: 'batch' }, library: 'other' })
+    expect(seen.first.dig(:context, :traits, :plan)).to eq('batch')
+    expect(result.dig(:context, :library, :name)).to eq('rudderanalytics-ruby')
+  end
 end

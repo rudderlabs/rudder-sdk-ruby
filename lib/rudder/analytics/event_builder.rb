@@ -17,15 +17,27 @@ module Rudder
 
       def build(type, attrs, context = nil, integrations = nil)
         fields = symbolize_keys(attrs)
-        fields[:context] = (fields[:context] || {}).merge(context || {})
+        fields[:context] = (fields[:context] || {}).dup
         fields[:integrations] = integrations if integrations
         original = FieldParser.public_send("parse_for_#{type}", fields, :validate => @hook.nil?)
+        merge_context(original[:context], context) if context
         return original unless @hook
 
         apply_hook(original)
       end
 
       private
+
+      # Batch values override even fields supplied by identify enrichment.
+      def merge_context(target, defaults)
+        defaults.each do |key, value|
+          next if key.to_s == 'library'
+
+          target.delete(key.to_s) if key.is_a?(Symbol)
+          target.delete(key.to_sym) if key.is_a?(String)
+          target[key] = value
+        end
+      end
 
       def apply_hook(original)
         result = @hook.call(copy_event(original))
@@ -34,8 +46,8 @@ module Rudder
           return
         end
 
-        FieldParser.validate_event!(result)
-        restore_metadata(result, original)
+        FieldParser.validate_event!(result) { restore_metadata(result, original) }
+        result
       rescue StandardError => e
         action = @policy == :drop ? 'dropping the event' : 'sending the original event'
         logger.error("before_enqueue failed for #{original[:type]} event #{original[:messageId]}, #{action}. #{e}")
@@ -47,6 +59,8 @@ module Rudder
 
       def restore_metadata(result, original)
         result[:context] ||= {}
+        result.delete('channel')
+        result[:context].delete('library')
         library = original[:context][:library]
         logger.warn('before_enqueue: restored channel and context.library') if result[:channel] != original[:channel] || result[:context][:library] != library
         result[:channel] = original[:channel]

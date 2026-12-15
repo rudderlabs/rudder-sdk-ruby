@@ -135,9 +135,10 @@ module Rudder
           raise ArgumentError, 'Expected a Hash' unless event.is_a?(Hash)
 
           check_user_id!(:user_id => event[:userId], :anonymous_id => event[:anonymousId])
-          %i[userId anonymousId].each { |key| check_string(event[key], key) if event[key] }
-          %i[context properties traits].each { |key| check_is_hash!(event[key], key) if event[key] }
+          %i[userId anonymousId].each { |key| check_string(event[key], key) unless event[key].nil? }
+          %i[context properties traits].each { |key| check_is_hash!(event[key], key) unless event[key].nil? }
           validate_type!(event)
+          yield if block_given?
           JSON.generate(event)
         end
 
@@ -213,7 +214,8 @@ module Rudder
         end
 
         def delete_library_from_context!(context)
-          context.delete(:library) if context
+          context.delete(:library)
+          context.delete('library')
         end
 
         def add_context!(context)
