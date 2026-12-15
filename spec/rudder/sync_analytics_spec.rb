@@ -73,4 +73,23 @@ RSpec.describe Rudder::SyncAnalytics do
     end
     expect { Rudder::Analytics.new(options.merge(:max_blocking_retry_delay => 100)) }.to raise_error(ArgumentError)
   end
+
+  it 'rejects excessive nesting in the final batch before opening a connection' do
+    expect(Rudder::Analytics::Transport).not_to receive(:new)
+    value = 98.times.reduce(1) { |nested| [nested] }
+    expect { client.track(:user_id => 'u', :event => 'click', :properties => { :v => value }) }.to raise_error(ArgumentError)
+  end
+
+  it 'exposes the final batch traits to the hook' do
+    observed = []
+    options[:before_enqueue] = proc do |event|
+      observed << event.dig(:context, :traits, :plan)
+      event
+    end
+    client.batch do |batch|
+      batch.context = { :traits => { :plan => 'batch' } }
+      batch.identify(:user_id => 'u', :traits => { :plan => 'event' })
+    end
+    expect(observed).to eq(['batch'])
+  end
 end

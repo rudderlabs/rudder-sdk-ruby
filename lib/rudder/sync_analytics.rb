@@ -34,15 +34,18 @@ module Rudder
 
         # A caller can edit nested properties after adding an event. Measure
         # the final JSON for each event and count the envelope and separators.
-        bytes = JSON.generate(:batch => []).bytesize
+        envelope_size = JSON.generate(:batch => []).bytesize
+        bytes = envelope_size
         messages.messages.each_with_index do |message, index|
-          size = JSON.generate(message).bytesize
+          size = JSON.generate(:batch => [message]).bytesize - envelope_size
           raise ArgumentError, 'a message exceeded the maximum allowed size' if size > Analytics::Defaults::Message::MAX_BYTES
 
           bytes += size
           bytes += 1 unless index.zero?
         end
         raise ArgumentError, 'Max batch size is 500 KB' if bytes > Analytics::Defaults::MessageBatch::MAX_BYTES
+      rescue JSON::JSONError => e
+        raise ArgumentError, "Batch encoding failed: #{e.class}"
       end
     end
 
