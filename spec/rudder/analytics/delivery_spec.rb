@@ -140,7 +140,7 @@ RSpec.describe 'queued retry configuration' do
     reports = []
     options = settings.merge(:batch_size => 1, :on_error => proc { |status, error| reports << [status, error.to_s] })
     queue = Queue.new
-    queue << { :properties => { :v => 98.times.reduce(1) { |value| [value] } } }
+    queue << { :properties => { :v => 98.times.reduce(1) { |value, _| [value] } } }
     queue << { :event => 'next' }
     worker = Rudder::Analytics::Worker.new(queue, Rudder::Analytics::Configuration.new(options))
     transport = worker.instance_variable_get(:@transport)
@@ -153,7 +153,7 @@ RSpec.describe 'queued retry configuration' do
   it 'converts direct envelope encoding errors to ArgumentError before HTTP' do
     config = Rudder::Analytics::Configuration.new(settings, :direct)
     transport = Rudder::Analytics::Transport.new(config)
-    batch = double(:messages => [{ :properties => { :v => 98.times.reduce(1) { |value| [value] } } }])
+    batch = double(:messages => [{ :properties => { :v => 98.times.reduce(1) { |value, _| [value] } } }])
     expect(transport).not_to receive(:perform_request)
     expect { transport.send('key', batch) }.to raise_error(ArgumentError, /Batch encoding/)
   end
