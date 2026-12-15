@@ -91,7 +91,7 @@ RSpec.describe Rudder::Analytics::EventBuilder do
 
   it 'applies batch context after identify enrichment and before the hook' do
     seen = []
-    config = Rudder::Analytics::Configuration.new(settings.merge(before_enqueue: ->(event) { seen << event; event }))
+    config = Rudder::Analytics::Configuration.new(settings.merge(before_enqueue: ->(event) { event.tap { seen << event } }))
     builder = described_class.new(config)
     result = builder.build(:identify, { user_id: 'u', traits: { plan: 'event' } }, { traits: { plan: 'batch' }, library: 'other' })
     expect(seen.first.dig(:context, :traits, :plan)).to eq('batch')
