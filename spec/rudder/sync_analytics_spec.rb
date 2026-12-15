@@ -80,6 +80,34 @@ RSpec.describe Rudder::SyncAnalytics do
     expect { client.track(:user_id => 'u', :event => 'click', :properties => { :v => value }) }.to raise_error(ArgumentError)
   end
 
+  it 'applies hook error handling per event when only the envelope exceeds the nesting limit' do
+    nested = 97.times.reduce(1) { |value, _| [value] }
+    hook = lambda do |event|
+      event[:properties] = { v: nested } if event[:event] == 'second'
+      event
+    end
+    %i[send drop].each do |policy|
+      selected = nil
+      direct = described_class.new(options.merge(before_enqueue: hook, before_enqueue_on_error: policy))
+      result = direct.batch do |batch|
+        batch.track(user_id: 'u', event: 'first')
+        batch.track(user_id: 'u', event: 'second', properties: { v: 'original' })
+        selected = batch.messages
+      end
+      expect(result).to be_success
+      expect(selected.map { |event| event[:event] }).to eq(policy == :send ? %w[first second] : %w[first])
+      expect(selected.last.dig(:properties, :v)).to eq('original') if policy == :send
+    end
+  end
+
+  it 'keeps oversized hook results on the direct size error path' do
+    hook = ->(event) { event.merge(properties: { value: 'x' * 33_000 }) }
+    %i[send drop].each do |policy|
+      direct = described_class.new(options.merge(before_enqueue: hook, before_enqueue_on_error: policy))
+      expect { direct.track(user_id: 'u', event: 'click') }.to raise_error(ArgumentError, /size/)
+    end
+  end
+
   it 'exposes the final batch traits to the hook' do
     observed = []
     options[:before_enqueue] = proc do |event|
