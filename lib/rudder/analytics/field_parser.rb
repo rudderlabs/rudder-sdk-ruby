@@ -142,26 +142,33 @@ module Rudder
 
         # A hook may supply missing required fields or change the event type.
         def validate_event!(event)
-          raise ArgumentError, 'Expected a Hash' unless event.is_a?(Hash)
-
-          normalize_wire_keys!(event)
+          event = wire_fields(event, :channel)
           check_user_id!(:user_id => event[:userId], :anonymous_id => event[:anonymousId])
           %i[userId anonymousId].each { |key| check_string(event[key], key) unless event[key].nil? }
           %i[context properties traits].each { |key| check_is_hash!(event[key], key) unless event[key].nil? }
+          event[:context] = wire_fields(event[:context], :library) if event[:context]
           validate_type!(event)
           validate_timestamps!(event)
-          yield if block_given?
+          yield event
           JSON.generate(event)
+          event
         end
 
         private
 
-        def normalize_wire_keys!(event)
-          event.delete('channel')
-          event.keys.grep(String).each do |key|
-            raise ArgumentError, "Duplicate event field: #{key}" if event.has_key?(key.to_sym)
+        # Rails can resolve both spellings to one entry. Compare stored keys
+        # in a plain Hash and keep conflicting SDK fields for restoration.
+        def wire_fields(input, reserved)
+          raise ArgumentError, 'Expected a Hash' unless input.is_a?(Hash)
 
-            event[key.to_sym] = event.delete(key)
+          input.each_with_object({}) do |(key, value), fields|
+            key = key.to_sym if key.is_a?(String)
+            if fields.has_key?(key)
+              raise ArgumentError, "Duplicate event field: #{key}" unless key == reserved
+
+              value = nil if fields[key] != value
+            end
+            fields[key] = value
           end
         end
 
@@ -196,7 +203,7 @@ module Rudder
 
         def validate_identify!(event)
           traits = event.dig(:context, :traits)
-          check_is_hash!(traits, 'traits') if traits
+          check_is_hash!(traits, 'traits') unless traits.nil?
         end
 
         def validate_fields!(fields)

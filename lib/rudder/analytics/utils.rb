@@ -80,12 +80,18 @@ module Rudder
         (colon ? UTC_OFFSET_WITH_COLON : UTC_OFFSET_WITHOUT_COLON) % [(seconds < 0 ? '-' : '+'), (seconds.abs / 3600), ((seconds.abs % 3600) / 60)]
       end
 
-      def copy_event(value)
-        case value
-        when Hash then value.transform_values { |item| copy_event(item) }
-        when Array then value.map { |item| copy_event(item) }
-        when String then value.dup
-        else value
+      def copy_event(value, copies = {}.compare_by_identity)
+        return copies[value] if copies.has_key?(value)
+        return value.dup if value.is_a?(String)
+        return value unless value.is_a?(Hash) || value.is_a?(Array)
+
+        # Register the container before copying its children so a hook can
+        # repair cycles. JSON encoding handles any remaining cycles.
+        copy = copies[value] = value.dup
+        if copy.is_a?(Hash)
+          copy.transform_values! { |item| copy_event(item, copies) }
+        else
+          copy.map! { |item| copy_event(item, copies) }
         end
       end
 

@@ -78,6 +78,61 @@ RSpec.describe Rudder::Analytics::EventBuilder do
     expect(JSON.parse(JSON.generate(event))['context']).to include('locale' => 'en', 'library' => a_hash_including('name' => 'rudderanalytics-ruby'))
   end
 
+  it 'keeps redactions when a string-keyed hash also answers symbol lookups' do
+    hook = lambda do |event|
+      result = JSON.parse(JSON.generate(event))
+      def result.has_key?(key)
+        super(key.to_s)
+      end
+
+      result['properties'].delete('tags')
+      result
+    end
+    expect(Rudder::Analytics::Logging.logger).not_to receive(:warn)
+    %i[send drop].each do |policy|
+      analytics = client(before_enqueue: hook, before_enqueue_on_error: policy)
+      analytics.track(attrs)
+      expect(analytics.test_queue.track.first.fetch(:properties)).to eq({})
+    end
+  end
+
+  it 'warns once when both reserved fields have conflicting string overrides' do
+    analytics = client(before_enqueue: lambda { |event|
+      event['channel'] = 'browser'
+      event[:context]['library'] = {}
+      event
+    })
+    expect(Rudder::Analytics::Logging.logger).to receive(:warn).with(/restored/).once
+    analytics.track(attrs)
+    expect(analytics.test_queue.track.first.dig(:context, :library, :name)).to eq('rudderanalytics-ruby')
+  end
+
+  it 'rejects invalid and duplicate nested identify traits under either policy' do
+    [{ 'traits' => 'bad' }, { traits: false }, { traits: {}, 'traits' => {} }].each do |context|
+      hook = ->(event) { event.merge(context: context) }
+      drop = client(before_enqueue: hook, before_enqueue_on_error: :drop)
+      drop.identify(user_id: 'u')
+      expect(drop.test_queue.count).to eq(0)
+      fallback = client(before_enqueue: hook)
+      fallback.identify(user_id: 'u', traits: { plan: 'original' })
+      expect(fallback.test_queue.identify.first.dig(:context, :traits)).to eq(plan: 'original')
+    end
+  end
+
+  it 'lets a hook repair a cycle without mutating the caller or breaking shared references' do
+    props = { children: [] }
+    props[:children] << props
+    analytics = client(before_enqueue: lambda { |event|
+      copy = event[:properties]
+      expect(copy[:children].first).to equal(copy)
+      copy[:children].clear
+      event
+    })
+    analytics.track(attrs.merge(properties: props))
+    expect(analytics.test_queue.track.first[:properties]).to eq(children: [])
+    expect(props[:children].first).to equal(props)
+  end
+
   it 'applies the hook error policy to a false identifier' do
     invalid = ->(event) { event.merge(userId: false) }
     drop = client(before_enqueue: invalid, before_enqueue_on_error: :drop)

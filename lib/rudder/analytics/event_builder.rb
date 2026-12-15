@@ -46,8 +46,7 @@ module Rudder
           return
         end
 
-        FieldParser.validate_event!(result) { restore_metadata(result, original) }
-        result
+        FieldParser.validate_event!(result) { |event| restore_metadata(event, original) }
       rescue StandardError => e
         action = @policy == :drop ? 'dropping the event' : 'sending the original event'
         logger.error("before_enqueue failed for #{original[:type]} event #{original[:messageId]}, #{action}. #{e}")
@@ -59,9 +58,10 @@ module Rudder
 
       def restore_metadata(result, original)
         result[:context] ||= {}
-        result[:context].delete('library')
         library = original[:context][:library]
-        logger.warn('before_enqueue: restored channel and context.library') if result[:channel] != original[:channel] || result[:context][:library] != library
+        supplied = result[:context][:library]
+        supplied = stringify_keys(supplied) if supplied.is_a?(Hash)
+        logger.warn('before_enqueue: restored channel and context.library') if result[:channel] != original[:channel] || supplied != stringify_keys(library)
         result[:channel] = original[:channel]
         result[:context][:library] = library
         result[:messageId] = original[:messageId] if result[:messageId].to_s.empty?
