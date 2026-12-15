@@ -17,6 +17,20 @@ RSpec.describe Rudder::Analytics::Delivery do
     expect(delivery.classify(200, '', 'OK', {}, nil).attempts).to eq(2)
   end
 
+  it 'preserves singleton methods and isolates the policy state for each delivery' do
+    policy = Object.new
+    def policy.next_interval
+      @delay = (@delay || 0) + 10
+    end
+
+    settings[:backoff_policy] = policy.freeze
+    %i[queued direct].each do |mode|
+      batch = described_class.new(Rudder::Analytics::Configuration.new(settings, mode))
+      batch.begin_attempt
+      expect(batch.classify(503, '', '', {}, nil).next_delay_ms).to eq(10)
+    end
+  end
+
   it 'does not fit a retry at the elapsed deadline' do
     delivery.begin_attempt
     allow(delivery).to receive(:remaining).and_return(2)

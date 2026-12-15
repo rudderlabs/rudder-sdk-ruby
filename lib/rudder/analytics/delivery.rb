@@ -10,7 +10,7 @@ module Rudder
       attr_reader :attempts, :started_at, :status, :retry_after_ms, :reason, :delay
 
       def initialize(config)
-        @policy = RetryPolicy.from_config(config, config.backoff_policy&.dup)
+        @policy = RetryPolicy.from_config(config, config.backoff_policy&.clone(:freeze => false))
         @attempts = 0
         @status = -1
         @started_at = now
