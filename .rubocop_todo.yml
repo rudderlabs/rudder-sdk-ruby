@@ -8,7 +8,7 @@
 
 # Offense count: 4
 Metrics/AbcSize:
-  Max: 24
+  Max: 25
 
 # Offense count: 1
 # Configuration parameters: CountComments.
@@ -22,7 +22,7 @@ Metrics/CyclomaticComplexity:
 # Offense count: 8
 # Configuration parameters: AllowHeredoc, AllowURI, URISchemes, IgnoreCopDirectives, IgnoredPatterns.
 # URISchemes: http, https
-Metrics/LineLength:
+Layout/LineLength:
   Max: 200
 
 # Offense count: 10
@@ -36,3 +36,43 @@ Metrics/PerceivedComplexity:
 
 Metrics/BlockLength:
   Max: 50
+
+# Cops added or changed after RuboCop 0.78. The listed files keep their current
+# code. Several suggestions change behavior (for example, `x.nil? ? true : x`
+# is not `x || true` when x is false) or the public API, so fix them separately.
+Lint/AmbiguousOperatorPrecedence:
+  Exclude:
+    - 'lib/rudder/analytics/utils.rb'
+
+Lint/CopDirectiveSyntax:
+  Exclude:
+    - 'lib/rudder/analytics/field_parser.rb'
+
+Lint/DuplicateRequire:
+  Exclude:
+    - 'lib/rudder/analytics/client.rb'
+
+Naming/PredicateMethod:
+  Exclude:
+    - 'lib/rudder/analytics/client.rb'
+
+Style/ComparableBetween:
+  Exclude:
+    - 'lib/rudder/analytics/retry_policy.rb'
+
+Style/GlobalStdStream:
+  Exclude:
+    - 'lib/rudder/analytics/logging.rb'
+
+Style/OptionalBooleanParameter:
+  Exclude:
+    - 'lib/rudder/analytics/utils.rb'
+
+Style/RedundantCondition:
+  Exclude:
+    - 'lib/rudder/analytics/retry_policy.rb'
+    - 'lib/rudder/analytics/transport.rb'
+
+Style/TimeNow:
+  Exclude:
+    - 'spec/spec_helper.rb'

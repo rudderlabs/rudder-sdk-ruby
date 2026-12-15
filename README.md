@@ -1,8 +1,8 @@
 <p align="center">
   <a href="https://rudderstack.com/">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rudderlabs/rudder-sdk-js/develop/assets/rs-logo-full-dark.png">
-      <img alt="RudderStack" width="512" src="https://raw.githubusercontent.com/rudderlabs/rudder-sdk-js/develop/assets/rs-logo-full-light.jpg">
+      <source media="(prefers-color-scheme: dark)" srcset="https://cdn.rudderlabs.com/brand/logo_watermark_dark.png">
+      <img alt="RudderStack" width="512" src="https://cdn.rudderlabs.com/brand/logo_watermark_light.png">
     </picture>
   </a>
 </p>
@@ -28,6 +28,9 @@
 # RudderStack Ruby SDK
 
 The RudderStack Ruby SDK lets you send customer event data from your Ruby applications to your specified destinations.
+
+The installed SDK supports Ruby 2.0 and later. To build the gem or run the development suite, use the Ruby version in `.ruby-version` (3.4.7). Oj is a development dependency.
+
 
 ## SDK setup requirements
 
@@ -78,15 +81,14 @@ analytics.track(
 
 ## Gzipping requests
 
-The Gzip feature is enabled by default in the Ruby SDK. However, you can disable this feature by setting the `gzip` parameter to false while initializing the SDK:
-
+The Gzip feature is enabled by default in the Ruby SDK. However, you can disable this feature by setting the `gzip` parameter to `false` while initializing the SDK:
 
 ```ruby
 analytics = Rudder::Analytics.new(
   :write_key => 'WRITE_KEY', # required
   :data_plane_url => 'DATA_PLANE_URL',
-  :gzip => false, // Set to true to enable Gzip compression
-  :on_error => proc { |error_code, error_body, exception, response|
+  :gzip => false, # Set to true to enable Gzip compression
+  :on_error => proc { |status, error|
     # defaults to an empty proc
   }
 )
@@ -94,6 +96,31 @@ analytics = Rudder::Analytics.new(
 
 | Note: Gzip requires `rudder-server` version 1.4 or later. Otherwise, your events might fail. |
 | :-----|
+
+## Error handling
+
+You can pass `:on_error` and `:on_error_with_messages` callbacks when initializing the SDK. Both callbacks report failed batch requests after retries are exhausted, JSON serialization errors, and events that exceed the 32 KiB limit. Both callbacks default to an empty `proc`:
+
+```ruby
+analytics = Rudder::Analytics.new(
+  :write_key => 'WRITE_KEY',
+  :data_plane_url => 'DATA_PLANE_URL',
+  :on_error => proc { |status, error|
+    puts "Request failed with status #{status}: #{error}"
+  },
+  :on_error_with_messages => proc { |status, error, messages|
+    puts "Failed to send #{messages.length} message(s) (status #{status}): #{error}"
+  }
+)
+```
+
+Callback parameters:
+
+- `status`: Integer HTTP status code returned by the data plane, or `-1` for transport exceptions, JSON serialization errors, and oversized events.
+- `error`: Response body for HTTP errors, or the error message for a transport, serialization, or size failure.
+- `messages` (`on_error_with_messages` only): Message hashes from the failed batch, an array containing the rejected oversized event, or `[]` for a JSON serialization error before batching.
+
+The SDK does not retry an oversized event. Reduce its size before sending it again.
 
 ## Sending events
 
@@ -106,3 +133,7 @@ Enable the `stub` option while initializing the SDK to stub all the requests, ma
 ## License
 
 The RudderStack Ruby SDK is released under the [MIT license](https://github.com/rudderlabs/rudder-sdk-ruby/blob/readme-update/LICENSE).
+
+## Published-package E2E acceptance
+
+Release completion also requires the exact public package to pass full E2E delivery and cleanup checks. See [release acceptance and validation-only retries](.github/RELEASE_E2E.md). Hosted acceptance remains pending the next normal release.

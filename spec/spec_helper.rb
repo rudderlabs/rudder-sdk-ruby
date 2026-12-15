@@ -1,21 +1,7 @@
 # frozen_string_literal: true
 
-# https://github.com/codecov/codecov-ruby#usage
-require 'simplecov'
-SimpleCov.start
-
-# The legacy Codecov Ruby uploader is opt-in so normal test runs do not fail
-# while attempting to upload coverage from every RSpec process.
-unless ENV['CODECOV_TOKEN'].to_s.empty?
-  require 'codecov'
-  SimpleCov.formatter = SimpleCov::Formatter::Codecov
-end
-
+require_relative 'development_helper'
 require 'rudder/analytics'
-require 'active_support/time'
-
-# Setting timezone for ActiveSupport::TimeWithZone to UTC
-Time.zone = 'UTC'
 
 # stop the tests and analyse trace at the error test
 RSpec.configure do |c|

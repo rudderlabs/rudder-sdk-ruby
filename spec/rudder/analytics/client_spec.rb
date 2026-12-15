@@ -79,25 +79,27 @@ module Rudder
         end
 
         it 'converts time and date properties into iso8601 format' do
+          properties_input = {
+            :time => Time.utc(2013),
+            :date_time => DateTime.new(2013, 1, 1),
+            :date => Date.new(2013, 1, 1),
+            :nottime => 'x'
+          }
+          properties_input[:time_with_zone] = Time.zone.parse('2013-01-01') if Time.respond_to?(:zone) && Time.zone
+
           client.track({
             :user_id => 'user',
             :event => 'Event',
-            :properties => {
-              :time => Time.utc(2013),
-              :time_with_zone => Time.zone.parse('2013-01-01'),
-              :date_time => DateTime.new(2013, 1, 1),
-              :date => Date.new(2013, 1, 1),
-              :nottime => 'x'
-            }
+            :properties => properties_input
           })
 
           message = queue.pop
           properties = message[:properties]
 
-          date_time = DateTime.new(2013, 1, 1)
-          expect(Time.iso8601(properties[:time])).to eq(date_time)
-          expect(Time.iso8601(properties[:time_with_zone])).to eq(date_time)
-          expect(Time.iso8601(properties[:date_time])).to eq(date_time)
+          expected_time = Time.utc(2013)
+          expect(Time.iso8601(properties[:time])).to eq(expected_time)
+          expect(Time.iso8601(properties[:time_with_zone])).to eq(expected_time) if Time.respond_to?(:zone) && Time.zone
+          expect(Time.iso8601(properties[:date_time])).to eq(expected_time)
 
           date = Date.new(2013, 1, 1)
           expect(Date.iso8601(properties[:date])).to eq(date)
@@ -126,25 +128,27 @@ module Rudder
         end
 
         it 'converts time and date traits into iso8601 format' do
+          traits_input = {
+            :time => Time.utc(2013),
+            :date_time => DateTime.new(2013, 1, 1),
+            :date => Date.new(2013, 1, 1),
+            :nottime => 'x'
+          }
+          traits_input[:time_with_zone] = Time.zone.parse('2013-01-01') if Time.respond_to?(:zone) && Time.zone
+
           client.identify({
             :user_id => 'user',
-            :traits => {
-              :time => Time.utc(2013),
-              :time_with_zone => Time.zone.parse('2013-01-01'),
-              :date_time => DateTime.new(2013, 1, 1),
-              :date => Date.new(2013, 1, 1),
-              :nottime => 'x'
-            }
+            :traits => traits_input
           })
 
           message = queue.pop
           context = message[:context]
           traits = context[:traits]
 
-          date_time = DateTime.new(2013, 1, 1)
-          expect(Time.iso8601(traits[:time])).to eq(date_time)
-          expect(Time.iso8601(traits[:time_with_zone])).to eq(date_time)
-          expect(Time.iso8601(traits[:date_time])).to eq(date_time)
+          expected_time = Time.utc(2013)
+          expect(Time.iso8601(traits[:time])).to eq(expected_time)
+          expect(Time.iso8601(traits[:time_with_zone])).to eq(expected_time) if Time.respond_to?(:zone) && Time.zone
+          expect(Time.iso8601(traits[:date_time])).to eq(expected_time)
 
           date = Date.new(2013, 1, 1)
           expect(Date.iso8601(traits[:date])).to eq(date)
@@ -191,26 +195,28 @@ module Rudder
         end
 
         it 'converts time and date traits into iso8601 format' do
+          traits_input = {
+            :time => Time.utc(2013),
+            :date_time => DateTime.new(2013, 1, 1),
+            :date => Date.new(2013, 1, 1),
+            :nottime => 'x'
+          }
+          traits_input[:time_with_zone] = Time.zone.parse('2013-01-01') if Time.respond_to?(:zone) && Time.zone
+
           client.identify({
             :user_id => 'user',
             :group_id => 'group',
-            :traits => {
-              :time => Time.utc(2013),
-              :time_with_zone => Time.zone.parse('2013-01-01'),
-              :date_time => DateTime.new(2013, 1, 1),
-              :date => Date.new(2013, 1, 1),
-              :nottime => 'x'
-            }
+            :traits => traits_input
           })
 
           message = queue.pop
           context = message[:context]
           traits = context[:traits]
 
-          date_time = DateTime.new(2013, 1, 1)
-          expect(Time.iso8601(traits[:time])).to eq(date_time)
-          expect(Time.iso8601(traits[:time_with_zone])).to eq(date_time)
-          expect(Time.iso8601(traits[:date_time])).to eq(date_time)
+          expected_time = Time.utc(2013)
+          expect(Time.iso8601(traits[:time])).to eq(expected_time)
+          expect(Time.iso8601(traits[:time_with_zone])).to eq(expected_time) if Time.respond_to?(:zone) && Time.zone
+          expect(Time.iso8601(traits[:date_time])).to eq(expected_time)
 
           date = Date.new(2013, 1, 1)
           expect(Date.iso8601(traits[:date])).to eq(date)

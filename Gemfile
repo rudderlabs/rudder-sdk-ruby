@@ -1,4 +1,4 @@
-source 'http://rubygems.org'
+source 'https://rubygems.org'
+gem 'json', '>= 2.21.2'
 gem 'debug'
-gem 'solargraph'
 gemspec

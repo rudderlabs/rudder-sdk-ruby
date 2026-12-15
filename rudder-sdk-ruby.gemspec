@@ -19,15 +19,15 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency 'commander', '~> 4.4'
 
   # Used in specs
-  spec.add_development_dependency 'rake', '~> 10.3'
+  spec.add_development_dependency 'rake', '~> 12.3.3'
   spec.add_development_dependency 'rspec', '~> 3.0'
-  spec.add_development_dependency 'tzinfo', '1.2.1'
-  spec.add_development_dependency 'activesupport', '~> 6.0.2'
+  spec.add_development_dependency 'tzinfo', '~> 2.0'
+  spec.add_development_dependency 'activesupport', '~> 8.1', '>= 8.1.4.1'
   if RUBY_VERSION >= '2.0' && RUBY_PLATFORM != 'java'
-    spec.add_development_dependency 'oj', '~> 3.6.2'
+    spec.add_development_dependency 'oj', '~> 3.17.3'
   end
   if RUBY_VERSION >= '2.1'
-    spec.add_development_dependency 'rubocop', '~> 0.78.0'
+    spec.add_development_dependency 'rubocop', '~> 1.93'
   end
   spec.add_development_dependency 'codecov', '~> 0.1.4'
 end
