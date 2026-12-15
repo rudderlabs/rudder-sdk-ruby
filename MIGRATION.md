@@ -45,6 +45,8 @@ end
 Event methods and [manual batches](example/sync.rb) return `Rudder::Analytics::Response` in place of `Net::HTTPResponse`.
 A response exposes `status`, `status_text`, `reason`, `retry_reason`, `retry_after_ms`, `next_delay_ms` and `elapsed_ms`.
 `:terminal` and `:retry_exhausted` end delivery. `:rate_limited` and `:retryable_later` mean the next wait exceeds the blocking limit.
+If the server returns HTTP 413, delivery stops with `kind: :payload_too_large` and `retry_reason: "payload-too-large"`.
+Check `reason` for the server message. Local size validation still raises `ArgumentError` on direct calls.
 No worker retries a direct call after it returns. A direct `flush` does nothing.
 
 Set batch context and integrations before adding events. Batch context wins on duplicate keys. Batch integrations replace event integrations.
