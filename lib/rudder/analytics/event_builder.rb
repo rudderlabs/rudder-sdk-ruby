@@ -11,6 +11,7 @@ module Rudder
       include Logging
 
       def initialize(config)
+        @config = config
         @hook = config.before_enqueue
         @policy = config.before_enqueue_on_error
       end
@@ -46,7 +47,12 @@ module Rudder
           return
         end
 
-        FieldParser.validate_event!(result) { |event| restore_metadata(event, original) }
+        event = FieldParser.validate_event!(result)
+        restore_metadata(event, original)
+        # Direct size checks include the batch envelope. Check encoding here
+        # and leave byte limits to the normal client-specific size checks.
+        @config.encode_payload(@config.direct? ? { :batch => [event] } : event)
+        event
       rescue StandardError => e
         action = @policy == :drop ? 'dropping the event' : 'sending the original event'
         logger.error("before_enqueue failed for #{original[:type]} event #{original[:messageId]}, #{action}. #{e}")

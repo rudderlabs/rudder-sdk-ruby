@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'json'
 require 'rudder/analytics/utils'
 
 module Rudder
@@ -30,6 +31,17 @@ module Rudder
 
       def direct?
         @mode == :direct
+      end
+
+      # Keep hook validation and HTTP encoding on the same JSON path.
+      # The queued gzip path supports Rails as_json, as in v3.
+      def encode_payload(payload)
+        return JSON.generate(payload) if direct? || gzip == false
+
+        payload.to_json
+      rescue SystemStackError
+        # Older ActiveSupport encoders recurse on cycles.
+        raise JSON::NestingError, 'Recursive JSON payload'
       end
 
       private

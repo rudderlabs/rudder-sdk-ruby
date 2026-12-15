@@ -146,8 +146,6 @@ module Rudder
           event[:context] = wire_fields(event[:context], :library) if event[:context]
           validate_type!(event)
           validate_timestamps!(event)
-          yield event
-          JSON.generate(event)
           event
         end
 
