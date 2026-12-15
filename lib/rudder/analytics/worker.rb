@@ -47,6 +47,7 @@ module Rudder
 
           failure, started_at = @pending
           @pending = nil
+          @reported_attempt = failure.attempts
           response = failure.at_handoff(started_at)
           @reporter = report_after(@reporter, response, @batch.messages.dup)
         end
@@ -62,10 +63,18 @@ module Rudder
       end
 
       def deliver
-        response = @transport.send(@write_key, @batch) do |delivery|
-          @lock.synchronize { @pending = [delivery.result(:retrying), delivery.started_at] }
+        response = @transport.send(@write_key, @batch) do |delivery, result|
+          @lock.synchronize do
+            # A completed body can enrich a pending report, but cannot
+            # requeue an attempt already reported from its headers.
+            @pending = [result, delivery.started_at] unless result.attempts == @reported_attempt
+            @pending = nil if result.final?
+          end
         end
-        @lock.synchronize { @pending = nil }
+        @lock.synchronize do
+          @pending = nil
+          @reported_attempt = nil
+        end
         @reporter&.join
         @reporter = nil
         notify(response, @batch.messages.dup) unless response.success?

@@ -26,8 +26,8 @@ RSpec.describe 'queued flush deadline (SDK-DELIVERY-SERVER-004)' do
     allow(transport).to receive(:send) do |_, _, &record|
       [408, 503].each do |code|
         delivery.begin_attempt
-        delivery.classify(code, 'error', 'Busy', {}, nil)
-        record.call(delivery)
+        result = delivery.classify(code, 'error', 'Busy', {}, nil)
+        record.call(delivery, result)
         started << true
         gate.pop
       end
@@ -59,5 +59,42 @@ RSpec.describe 'queued flush deadline (SDK-DELIVERY-SERVER-004)' do
   ensure
     unblock << true
     2.times { gate << true }
+  end
+
+  [200, 429].each do |code|
+    it "uses #{code} headers while the retry body is stalled" do
+      stub_const('Rudder::Analytics::Client::FLUSH_TIMEOUT', 0.02)
+      reports = Queue.new
+      reading = Queue.new
+      release = Queue.new
+      done = Queue.new
+      http = double(:started? => true, :max_retries= => nil, :use_ssl= => nil, :read_timeout= => nil, :open_timeout= => nil)
+      allow(Net::HTTP).to receive(:new).and_return(http)
+      allow(http).to receive(:finish) { done << true }
+      responses = [503, code, 200].map { |status| Net::HTTPResponse.new('1.1', status.to_s, 'status') }
+      allow(responses.first).to receive(:read_body)
+      allow(responses.last).to receive(:read_body)
+      allow(responses[1]).to receive(:read_body) do
+        reading << true
+        release.pop
+      end
+      allow(http).to receive(:request) { |_, _, &read| read.call(responses.shift) }
+      client = Rudder::Analytics.new(:write_key => 'key', :data_plane_url => 'https://example.test',
+                                     :retry_base_delay => 10, :on_error => proc { |_, error| reports << error.response })
+      client.track(:user_id => 'u', :event => 'test')
+      Timeout.timeout(3) do
+        reading.pop
+        client.flush
+        release << true
+        done.pop
+        if code == 429
+          result = reports.pop
+          expect([result.status, result.attempts, result.kind]).to eq([429, 2, :retrying])
+        end
+        expect(reports).to be_empty
+      end
+    ensure
+      release << true
+    end
   end
 end
