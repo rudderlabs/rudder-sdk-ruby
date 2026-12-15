@@ -21,6 +21,7 @@ module Rudder
           @http.start unless @http.started?
           response = @http.request(request, payload) do |incoming|
             capture(incoming)
+            yield @status, @text, @headers if block_given?
             incoming.read_body { |chunk| append(chunk) }
           end
           # Some Net::HTTP-compatible adapters return a buffered response.

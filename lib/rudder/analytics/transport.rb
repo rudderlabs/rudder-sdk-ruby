@@ -42,7 +42,13 @@ module Rudder
         blocked = wait_for_cooldown
         return finish_delivery(blocked) if blocked
 
-        payload, headers = encoded_payload(:batch => batch.messages)
+        begin
+          payload, headers = encoded_payload(:batch => batch.messages)
+        rescue StandardError => e
+          raise ArgumentError, "Batch encoding failed: #{e.class}" if @config.direct?
+
+          return finish_delivery(Response.new(-1, "Batch encoding failed: #{e.class}"))
+        end
         finish_delivery(deliver(write_key, payload, headers, &))
       end
 
@@ -62,26 +68,36 @@ module Rudder
         result
       end
 
-      def deliver(write_key, payload, headers)
+      def deliver(write_key, payload, headers, &observe)
         delivery = Delivery.new(@config)
         loop do
           budget = [delivery.remaining, 10].min
           return delivery.result(:retry_exhausted) unless budget.positive?
 
-          outcome = perform_request(write_key, payload, headers.merge(delivery.begin_attempt), budget)
-          result = delivery.classify(*outcome)
+          attempt_headers = headers.merge(delivery.begin_attempt)
+          result, exception = request_attempt(delivery, write_key, payload, attempt_headers, budget, &observe)
           record_cooldown(result)
           return result if result.final?
 
-          yield delivery if block_given?
-          pause(delivery, outcome.last)
+          pause(delivery, exception)
         end
       end
 
-      def perform_request(key, payload, headers, budget)
+      def request_attempt(delivery, key, payload, headers, budget)
+        classified = nil
+        outcome = perform_request(key, payload, headers, budget) do |status, text, fields|
+          classified = delivery.classify(status, nil, text, fields, nil)
+          yield delivery, classified if block_given?
+        end
+        result = classified ? delivery.finish_read(classified, outcome[1]) : delivery.classify(*outcome)
+        yield delivery, result if block_given?
+        [result, outcome.last]
+      end
+
+      def perform_request(key, payload, headers, budget, &)
         request = Net::HTTP::Post.new(@path, headers)
         request.basic_auth(key, nil)
-        HttpAttempt.new(@http).run(request, payload, budget)
+        HttpAttempt.new(@http).run(request, payload, budget, &)
       end
 
       def pause(delivery, exception)

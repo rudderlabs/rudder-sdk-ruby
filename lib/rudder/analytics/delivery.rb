@@ -10,7 +10,7 @@ module Rudder
       attr_reader :attempts, :started_at, :status, :retry_after_ms, :reason, :delay
 
       def initialize(config)
-        @policy = RetryPolicy.from_config(config)
+        @policy = RetryPolicy.from_config(config, config.backoff_policy&.dup)
         @attempts = 0
         @status = -1
         @started_at = now
@@ -55,6 +55,15 @@ module Rudder
         return result(:retry_exhausted) if delay >= remaining
 
         result(:retrying)
+      end
+
+      # Header classification can already have been handed to a waiting flush.
+      # Attach diagnostics without incrementing the policy's backoff counter.
+      def finish_read(response, body)
+        @body = body
+        return result(:retry_exhausted) if !response.final? && delay >= remaining
+
+        result(response.kind)
       end
 
       def result(kind)

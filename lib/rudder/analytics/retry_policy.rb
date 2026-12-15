@@ -29,8 +29,8 @@ module Rudder
 
       attr_reader :backoff_policy, :max_retries
 
-      def self.from_config(config)
-        backoff_policy = config.backoff_policy || Rudder::Analytics::BackoffPolicy.new(backoff_options(config))
+      def self.from_config(config, backoff_policy = config.backoff_policy)
+        backoff_policy ||= Rudder::Analytics::BackoffPolicy.new(backoff_options(config))
         new(
           :retries => config.retries.nil? ? RETRIES : config.retries,
           :backoff_policy => backoff_policy

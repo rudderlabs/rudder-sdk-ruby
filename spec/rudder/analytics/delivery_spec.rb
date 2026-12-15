@@ -123,4 +123,38 @@ RSpec.describe 'queued retry configuration' do
       expect(result.error).to eq('private detail')
     end
   end
+
+  it 'starts independent deliveries at the first configured delay' do
+    policy = Rudder::Analytics::BackoffPolicy.new(:min_timeout_ms => 80, :randomization_factor => 0)
+    options = settings.merge(:backoff_policy => policy, :max_blocking_retry_delay => 100)
+    config = Rudder::Analytics::Configuration.new(options, :direct)
+    deliveries = Array.new(2) { Rudder::Analytics::Delivery.new(config) }
+    deliveries.each do |delivery|
+      delivery.begin_attempt
+      result = delivery.classify(503, '', 'Busy', {}, nil)
+      expect([result.kind, result.next_delay_ms]).to eq([:retrying, 80])
+    end
+  end
+
+  it 'reports a batch encoding failure and processes the next queued event' do
+    reports = []
+    options = settings.merge(:batch_size => 1, :on_error => proc { |status, error| reports << [status, error.to_s] })
+    queue = Queue.new
+    queue << { :properties => { :v => 98.times.reduce(1) { |value| [value] } } }
+    queue << { :event => 'next' }
+    worker = Rudder::Analytics::Worker.new(queue, Rudder::Analytics::Configuration.new(options))
+    transport = worker.instance_variable_get(:@transport)
+    expect(transport).to receive(:perform_request).once.and_return([200, '', 'OK', {}, nil])
+    worker.run
+    expect(reports).to eq([[-1, 'Batch encoding failed: JSON::NestingError']])
+    expect(queue).to be_empty
+  end
+
+  it 'converts direct envelope encoding errors to ArgumentError before HTTP' do
+    config = Rudder::Analytics::Configuration.new(settings, :direct)
+    transport = Rudder::Analytics::Transport.new(config)
+    batch = double(:messages => [{ :properties => { :v => 98.times.reduce(1) { |value| [value] } } }])
+    expect(transport).not_to receive(:perform_request)
+    expect { transport.send('key', batch) }.to raise_error(ArgumentError, /Batch encoding/)
+  end
 end
