@@ -14,7 +14,8 @@ module Rudder
 
       def initialize(builder)
         @builder = builder
-        @messages = Analytics::MessageBatch.new(Analytics::Defaults::MessageBatch::MAX_SIZE)
+        @messages = []
+        @envelope_size = JSON.generate(:batch => []).bytesize
         @submitted = false
       end
 
@@ -22,30 +23,36 @@ module Rudder
         define_method(type) do |attrs|
           @submitted = true
           message = @builder.build(type, attrs, @context, @integrations)
-          @messages << message if message
+          if message
+            message_size(message)
+            @messages << message
+          end
           nil
-        rescue Analytics::MessageBatch::MessageTooLargeError, Analytics::MessageBatch::JSONGenerationError => e
-          raise ArgumentError, e.message
         end
       end
 
       def validate!
         raise ArgumentError, 'A batch must contain at least one action' unless @submitted
 
-        # A caller can edit nested properties after adding an event. Measure
-        # the final JSON for each event and count the envelope and separators.
-        envelope_size = JSON.generate(:batch => []).bytesize
-        bytes = envelope_size
-        messages.messages.each_with_index do |message, index|
-          size = JSON.generate(:batch => [message]).bytesize - envelope_size
-          raise ArgumentError, 'a message exceeded the maximum allowed size' if size > Analytics::Defaults::Message::MAX_BYTES
-
-          bytes += size
-          bytes += 1 unless index.zero?
-        end
+        # Callers can edit nested fields after adding an event.
+        bytes = @envelope_size + messages.sum { |message| message_size(message) }
+        bytes += messages.length - 1 unless messages.empty?
         raise ArgumentError, 'Max batch size is 500 KB' if bytes > Analytics::Defaults::MessageBatch::MAX_BYTES
-      rescue JSON::JSONError => e
-        raise ArgumentError, "Batch encoding failed: #{e.class}"
+      end
+
+      private
+
+      # Use the direct transport's bounded JSON encoder at insertion and
+      # at close. Rails' Hash#to_json can recurse on a cyclic event.
+      def message_size(message)
+        begin
+          size = JSON.generate(:batch => [message]).bytesize - @envelope_size
+        rescue StandardError => e
+          raise ArgumentError, "Batch encoding failed: #{e.class}"
+        end
+        raise ArgumentError, 'a message exceeded the maximum allowed size' if size > Analytics::Defaults::Message::MAX_BYTES
+
+        size
       end
     end
 
@@ -70,7 +77,7 @@ module Rudder
       return Analytics::Response.new(0, nil, :kind => :dropped) if actions.messages.empty?
 
       transport = Analytics::Transport.new(@config)
-      transport.send(@config.write_key, actions.messages)
+      transport.send(@config.write_key, actions)
     ensure
       transport&.shutdown
     end
