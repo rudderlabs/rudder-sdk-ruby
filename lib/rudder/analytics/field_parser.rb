@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'time'
+
 module Rudder
   class Analytics
     # Handles parsing fields according to the RudderStack Spec
@@ -130,19 +132,52 @@ module Rudder
           parsed
         end
 
+        # Validate caller fields that enrichment can discard. The original
+        # follows normal queue or direct serialization after these checks.
+        def validate_original!(fields, original)
+          validate_fields!(fields)
+          check_timestamp!(fields[:timestamp]) if fields[:timestamp]
+          validate_type!(original) unless original[:type] == 'identify'
+        end
+
         # A hook may supply missing required fields or change the event type.
         def validate_event!(event)
           raise ArgumentError, 'Expected a Hash' unless event.is_a?(Hash)
 
+          normalize_wire_keys!(event)
           check_user_id!(:user_id => event[:userId], :anonymous_id => event[:anonymousId])
           %i[userId anonymousId].each { |key| check_string(event[key], key) unless event[key].nil? }
           %i[context properties traits].each { |key| check_is_hash!(event[key], key) unless event[key].nil? }
           validate_type!(event)
+          validate_timestamps!(event)
           yield if block_given?
           JSON.generate(event)
         end
 
         private
+
+        def normalize_wire_keys!(event)
+          event.delete('channel')
+          event.keys.grep(String).each do |key|
+            raise ArgumentError, "Duplicate event field: #{key}" if event.has_key?(key.to_sym)
+
+            event[key.to_sym] = event.delete(key)
+          end
+        end
+
+        def validate_timestamps!(event)
+          %i[timestamp sentAt].each do |key|
+            next unless event.has_key?(key)
+
+            value = event[key]
+            if value.is_a?(Time)
+              event[key] = datetime_in_iso8601(value)
+            else
+              check_string(value, key)
+              Time.iso8601(value)
+            end
+          end
+        end
 
         def validate_type!(event)
           case event[:type]
@@ -166,7 +201,7 @@ module Rudder
 
         def validate_fields!(fields)
           check_user_id!(fields)
-          %i[user_id anonymous_id].each { |key| check_string(fields[key], key.to_s) if fields[key] }
+          %i[user_id anonymous_id].each { |key| check_string(fields[key], key.to_s) unless fields[key].nil? }
           %i[properties traits].each { |key| check_is_hash!(fields[key], key.to_s) if fields[key] }
         end
 
@@ -174,7 +209,7 @@ module Rudder
           validate_fields!(fields) if validate
           current_time = Time.now.utc
           timestamp = fields[:timestamp] || current_time
-          check_timestamp! timestamp
+          check_timestamp!(timestamp) if validate
 
           context = fields[:context] || {}
           delete_library_from_context! context

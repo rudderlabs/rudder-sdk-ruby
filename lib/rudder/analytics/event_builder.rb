@@ -23,7 +23,7 @@ module Rudder
         merge_context(original[:context], context) if context
         return original unless @hook
 
-        apply_hook(original)
+        apply_hook(original, fields)
       end
 
       private
@@ -39,7 +39,7 @@ module Rudder
         end
       end
 
-      def apply_hook(original)
+      def apply_hook(original, fields)
         result = @hook.call(copy_event(original))
         if result.nil?
           logger.debug("before_enqueue dropped #{original[:type]} event #{original[:messageId]}")
@@ -53,13 +53,12 @@ module Rudder
         logger.error("before_enqueue failed for #{original[:type]} event #{original[:messageId]}, #{action}. #{e}")
         return if @policy == :drop
 
-        FieldParser.validate_event!(original)
+        FieldParser.validate_original!(fields, original)
         original
       end
 
       def restore_metadata(result, original)
         result[:context] ||= {}
-        result.delete('channel')
         result[:context].delete('library')
         library = original[:context][:library]
         logger.warn('before_enqueue: restored channel and context.library') if result[:channel] != original[:channel] || result[:context][:library] != library

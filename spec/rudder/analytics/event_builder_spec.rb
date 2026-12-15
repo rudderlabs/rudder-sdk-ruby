@@ -97,4 +97,35 @@ RSpec.describe Rudder::Analytics::EventBuilder do
     expect(seen.first.dig(:context, :traits, :plan)).to eq('batch')
     expect(result.dig(:context, :library, :name)).to eq('rudderanalytics-ruby')
   end
+
+  it 'rejects duplicate top-level wire names before JSON encoding' do
+    [{ 'context' => {} }, { 'userId' => false }, { 'messageId' => '' }].each do |patch|
+      analytics = client(before_enqueue: ->(event) { event.merge(patch) }, before_enqueue_on_error: :drop)
+      analytics.track(attrs)
+      expect(analytics.test_queue.count).to eq(0)
+    end
+  end
+
+  it 'checks original caller fields on fallback and preserves the queued serialization error route' do
+    errors = Queue.new
+    analytics = client(test: false, stub: true, before_enqueue: ->(_) { raise 'hook' },
+                       on_error: ->(status, _) { errors << status })
+    expect { analytics.track(attrs.merge(traits: 'bad')) }.to raise_error(ArgumentError, /traits/)
+    expect { analytics.track(attrs.merge(timestamp: 'bad')) }.to raise_error(ArgumentError, /Timestamp/)
+    expect(analytics.track(attrs.merge(properties: { value: "\xff".dup.force_encoding('UTF-8') }))).to be(true)
+    analytics.flush
+    expect(errors.pop(true)).to eq(-1)
+  end
+
+  it 'lets hooks repair timestamps and validates the selected wire values' do
+    time = Time.utc(2026, 1, 2, 3, 4, 5)
+    repaired = client(before_enqueue: ->(event) { event.merge(timestamp: time) })
+    repaired.track(attrs.merge(timestamp: 'bad'))
+    expect(repaired.test_queue.track.first[:timestamp]).to eq('2026-01-02T03:04:05.000Z')
+    [{ timestamp: {} }, { timestamp: 'bad' }, { sentAt: false }].each do |patch|
+      invalid = client(before_enqueue: ->(event) { event.merge(patch) }, before_enqueue_on_error: :drop)
+      invalid.track(attrs)
+      expect(invalid.test_queue.count).to eq(0)
+    end
+  end
 end
