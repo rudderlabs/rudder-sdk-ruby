@@ -76,7 +76,7 @@ RSpec.describe Rudder::SyncAnalytics do
 
   it 'rejects excessive nesting in the final batch before opening a connection' do
     expect(Rudder::Analytics::Transport).not_to receive(:new)
-    value = 98.times.reduce(1) { |nested| [nested] }
+    value = 98.times.reduce(1) { |nested, _| [nested] }
     expect { client.track(:user_id => 'u', :event => 'click', :properties => { :v => value }) }.to raise_error(ArgumentError)
   end
 
