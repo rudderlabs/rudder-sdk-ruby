@@ -140,7 +140,9 @@ module Rudder
 
       def encoded_payload(payload)
         headers = HEADERS.dup
-        bytes = JSON.generate(payload)
+        # Queued gzip uses Rails as_json when loaded, as in v3. Direct
+        # delivery uses the same encoder as its batch size checks.
+        bytes = @gzip && !@config.direct? ? payload.to_json : JSON.generate(payload)
         if @gzip
           gzip = Zlib::GzipWriter.new(StringIO.new)
           gzip << bytes
