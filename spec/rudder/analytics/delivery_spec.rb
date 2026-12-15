@@ -57,6 +57,20 @@ RSpec.describe Rudder::Analytics::Delivery do
     expect(result.kind).to eq(:terminal)
   end
 
+  it 'reports HTTP 413 once and preserves the response details after the body arrives' do
+    %i[queued direct].each do |profile|
+      batch = described_class.new(Rudder::Analytics::Configuration.new(settings, profile))
+      batch.begin_attempt
+      headers = batch.classify(413, '', 'Content Too Large', {}, nil)
+      expect(headers.kind).to eq(:payload_too_large)
+      result = batch.finish_read(headers, '{"message":"event exceeds limit"}')
+      expect(result).to have_attributes(kind: :payload_too_large, retry_reason: 'payload-too-large',
+                                        status: 413, status_text: 'Content Too Large', reason: 'event exceeds limit',
+                                        attempts: 1, next_delay_ms: nil)
+      expect(result).to be_final
+    end
+  end
+
   context 'with a direct client' do
     let(:mode) { :direct }
 

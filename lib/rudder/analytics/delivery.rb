@@ -47,6 +47,7 @@ module Rudder
         @retry_after_ms = @policy.retry_after_ms(headers)
         @delay = nil
         return result(:success) if status.between?(200, 299)
+        return result(:payload_too_large) if status == 413
         return result(:terminal) unless retryable?(exception)
         return result(:retry_exhausted) if attempts >= @policy.max_attempts
 
@@ -79,6 +80,7 @@ module Rudder
       end
 
       def retry_reason(exception)
+        return 'payload-too-large' if status == 413
         return 'client-timeout' if exception.is_a?(Timeout::Error)
         return 'client-network' if exception || status.zero?
 
