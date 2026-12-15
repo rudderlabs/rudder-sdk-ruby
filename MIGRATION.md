@@ -68,7 +68,8 @@ the worker reports a final `:rate_limited` result for the unsent batch with zero
 | `max_elapsed_retry_time` | 300,000 ms queued, 30,000 ms direct | New per-batch deadline. Range 100–300,000 ms. |
 | `max_blocking_retry_delay` | 5,000 ms | New direct-only limit for a single wait. Range 100–300,000 ms. |
 
-Each delivery starts with its own copy of the configured `backoff_policy` using Ruby's `dup`.
+Each delivery starts with its own copy of the configured `backoff_policy` using `clone(freeze: false)`.
+The copy retains methods defined on the policy object and can update its own retry state.
 If a custom policy stores mutable state in nested objects, implement `initialize_copy` to reset or copy that state.
 The SDK clamps numeric settings to these ranges. A long server delay can exceed the local backoff cap.
 When no retry fits the remaining elapsed budget, delivery ends without shortening the delay.
