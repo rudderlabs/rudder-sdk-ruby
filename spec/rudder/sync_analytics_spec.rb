@@ -40,11 +40,29 @@ RSpec.describe Rudder::SyncAnalytics do
     expect(transport).to have_received(:shutdown)
   end
 
-  it 'distinguishes a dropped event from an empty block' do
+  it 'distinguishes a dropped event or all-dropped manual batch from an empty block' do
     options[:before_enqueue] = proc {}
     expect(Rudder::Analytics::Transport).not_to receive(:new)
-    expect(client.track(:user_id => 'u', :event => 'test').kind).to eq(:dropped)
+    single = client.track(:user_id => 'u', :event => 'test')
+    expect([single.kind, single.status, single.attempts, single.success?]).to eq([:dropped, 0, 0, false])
+    batch_result = client.batch do |b|
+      b.identify(:user_id => 'u')
+      b.track(:user_id => 'u', :event => 'test')
+    end
+    expect([batch_result.kind, batch_result.status, batch_result.attempts, batch_result.success?]).to eq([:dropped, 0, 0, false])
     expect { client.batch { nil } }.to raise_error(ArgumentError)
+  end
+
+  it 'keeps batch messages internal and rejects non-Hash event input with ArgumentError' do
+    expect(Rudder::Analytics::Transport).not_to receive(:new)
+    expect { client.track(nil) }.to raise_error(ArgumentError)
+    expect { client.identify('bad') }.to raise_error(ArgumentError)
+    expect { client.batch { |b| b.track(nil) } }.to raise_error(ArgumentError)
+    expect do
+      client.batch do |b|
+        expect(b).not_to respond_to(:messages)
+      end
+    end.to raise_error(ArgumentError, /at least one action/)
   end
 
   it 'rejects invalid and oversized events before sending' do
@@ -70,6 +88,7 @@ RSpec.describe Rudder::SyncAnalytics do
   it 'rejects options from other delivery profiles at construction' do
     %i[batch_size max_queue_size on_error on_error_with_messages test max_retries logger http_options retry_enabled respect_retry_after].each do |key|
       expect { described_class.new(options.merge(key => false)) }.to raise_error(ArgumentError, /#{key}/)
+      expect { described_class.new(options.merge(key => nil)) }.to raise_error(ArgumentError, /#{key}/)
     end
     expect { Rudder::Analytics.new(options.merge(:max_blocking_retry_delay => 100)) }.to raise_error(ArgumentError)
   end
@@ -88,11 +107,16 @@ RSpec.describe Rudder::SyncAnalytics do
     end
     %i[send drop].each do |policy|
       selected = nil
+      transport = double(:shutdown => nil)
+      allow(Rudder::Analytics::Transport).to receive(:new).and_return(transport)
+      allow(transport).to receive(:send) do |_, batch|
+        selected = batch.messages
+        Rudder::Analytics::Response.new(200)
+      end
       direct = described_class.new(options.merge(before_enqueue: hook, before_enqueue_on_error: policy))
       result = direct.batch do |batch|
         batch.track(user_id: 'u', event: 'first')
         batch.track(user_id: 'u', event: 'second', properties: { v: 'original' })
-        selected = batch.messages
       end
       expect(result).to be_success
       expect(selected.map { |event| event[:event] }).to eq(policy == :send ? %w[first second] : %w[first])

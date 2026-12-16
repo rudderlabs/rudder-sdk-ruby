@@ -6,21 +6,24 @@ module Rudder
   # Blocking delivery. Each call owns one transport and returns a Response.
   class SyncAnalytics
     EVENTS = %i[track identify page screen group alias].freeze
+    Payload = Struct.new(:messages)
+    private_constant :Payload
 
     # Collects actions for a single manual batch. Defaults affect subsequent actions.
     class Batch
       attr_writer :context, :integrations
-      attr_reader :messages
 
-      def initialize(builder)
+      def initialize(builder, messages = [])
         @builder = builder
-        @messages = []
+        @messages = messages
         @envelope_size = JSON.generate(:batch => []).bytesize
         @submitted = false
       end
 
       EVENTS.each do |type|
         define_method(type) do |attrs|
+          raise ArgumentError, 'Expected a Hash' unless attrs.is_a?(Hash)
+
           @submitted = true
           message = @builder.build(type, attrs, @context, @integrations)
           if message
@@ -35,8 +38,8 @@ module Rudder
         raise ArgumentError, 'A batch must contain at least one action' unless @submitted
 
         # Callers can edit nested fields after adding an event.
-        bytes = @envelope_size + messages.sum { |message| message_size(message) }
-        bytes += messages.length - 1 unless messages.empty?
+        bytes = @envelope_size + @messages.sum { |message| message_size(message) }
+        bytes += @messages.length - 1 unless @messages.empty?
         raise ArgumentError, 'Max batch size is 500 KB' if bytes > Analytics::Defaults::MessageBatch::MAX_BYTES
       end
 
@@ -71,13 +74,14 @@ module Rudder
     # @yield [Batch] add one or more events before sending
     # @return [Analytics::Response] one result for the whole call
     def batch
-      actions = Batch.new(@builder)
+      messages = []
+      actions = Batch.new(@builder, messages)
       yield actions
       actions.validate!
-      return Analytics::Response.new(0, nil, :kind => :dropped) if actions.messages.empty?
+      return Analytics::Response.new(0, nil, :kind => :dropped) if messages.empty?
 
       transport = Analytics::Transport.new(@config)
-      transport.send(@config.write_key, actions)
+      transport.send(@config.write_key, Payload.new(messages))
     ensure
       transport&.shutdown
     end

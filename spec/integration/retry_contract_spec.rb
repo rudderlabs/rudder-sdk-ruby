@@ -239,10 +239,16 @@ RSpec.describe 'retry behavior over a local HTTP boundary' do
 
   it 'returns a rate-limit result without waiting beyond the direct blocking limit' do
     captured = Queue.new
-    server, thread, port = start_server(captured, [{ :status => 429, :headers => { 'Retry-After' => '60' } }])
+    responses = [
+      { :status => 429, :headers => { 'Retry-After' => '60' } },
+      { :status => 200 }
+    ]
+    server, thread, port = start_server(captured, responses)
     client = Rudder::SyncAnalytics.new(:write_key => 'key', :data_plane_url => "http://127.0.0.1:#{port}", :ssl => false)
     result = Timeout.timeout(3) { client.identify(:user_id => 'u') }
     expect([result.kind, result.retry_after_ms, captured.size]).to eq([:rate_limited, 60_000, 1])
+    second = Timeout.timeout(3) { client.track(:user_id => 'u', :event => 'after-rate-limit') }
+    expect([second.status, second.kind, second.attempts, captured.size]).to eq([200, :success, 1, 2])
   ensure
     server.shutdown
     thread.join(5)
