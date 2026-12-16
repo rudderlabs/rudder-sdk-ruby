@@ -36,15 +36,22 @@ module Rudder
         at_exit { @worker_thread && @worker_thread[:should_exit] = true }
       end
 
-      # Synchronously waits until the worker has flushed the queue.
-      #
-      # Use only for scripts which are not long-running, and will specifically
-      # exit
+      FLUSH_TIMEOUT = 45
+
+      # Wait up to 45 seconds. The worker keeps ownership of pending batches.
+      # @return [nil]
       def flush
-        while !@queue.empty? || @worker.is_requesting?
-          ensure_worker_running
-          sleep(0.1)
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + FLUSH_TIMEOUT
+        until @queue.empty? && !@worker.is_requesting?
+          remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          if remaining <= 0
+            @worker.report_pending
+            break
+          end
+          ensure_worker_running unless @queue.empty?
+          sleep([remaining, 0.1].min)
         end
+        nil
       end
 
       # @!macro common_attrs
