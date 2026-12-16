@@ -13,7 +13,8 @@ Gem::Specification.new do |spec|
   spec.email = 'arnab@rudderstack.com'
   spec.homepage = 'https://github.com/rudderlabs/rudder-sdk-ruby'
   spec.license = 'MIT'
-  spec.required_ruby_version = '>= 2.0'
+  spec.required_ruby_version = '>= 3.2'
+  spec.add_dependency 'logger', '>= 1.5', '< 2'
 
   # Used in the executable testing script
   spec.add_development_dependency 'commander', '~> 4.4'
@@ -23,11 +24,9 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency 'rspec', '~> 3.0'
   spec.add_development_dependency 'tzinfo', '~> 2.0'
   spec.add_development_dependency 'activesupport', '~> 8.1', '>= 8.1.4.1'
-  if RUBY_VERSION >= '2.0' && RUBY_PLATFORM != 'java'
+  unless RUBY_PLATFORM == 'java'
     spec.add_development_dependency 'oj', '~> 3.17.3'
   end
-  if RUBY_VERSION >= '2.1'
-    spec.add_development_dependency 'rubocop', '~> 1.93'
-  end
+  spec.add_development_dependency 'rubocop', '~> 1.93'
   spec.add_development_dependency 'codecov', '~> 0.1.4'
 end

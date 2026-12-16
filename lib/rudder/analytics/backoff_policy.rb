@@ -18,7 +18,7 @@ module Rudder
         @min_timeout_ms = [opts[:min_timeout_ms] || MIN_TIMEOUT_MS, 0].max
         @max_timeout_ms = [opts[:max_timeout_ms] || MAX_TIMEOUT_MS, 0].max
         @multiplier = [opts[:multiplier] || MULTIPLIER, 0].max
-        @randomization_factor = [[opts[:randomization_factor] || RANDOMIZATION_FACTOR, 0].max, 1].min
+        @randomization_factor = (opts[:randomization_factor] || RANDOMIZATION_FACTOR).clamp(0, 1)
 
         @attempts = 0
       end

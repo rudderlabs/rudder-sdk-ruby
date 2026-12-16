@@ -53,7 +53,7 @@ module Rudder
       def normalize_jitter_ratio(value)
         return nil if value.nil?
 
-        [[value.to_f, 0.0].max, 1.0].min
+        value.to_f.clamp(0.0, 1.0)
       end
 
       def normalize_respect_retry_after(settings)

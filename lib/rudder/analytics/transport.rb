@@ -45,18 +45,16 @@ module Rudder
         retries = 0
 
         loop do
-          begin
-            response, headers = build_response(write_key, batch)
-            return response unless should_retry_request?(response.status, response.error)
-            return response unless retries_remaining?(retries)
+          response, headers = build_response(write_key, batch)
+          return response unless should_retry_request?(response.status, response.error)
+          return response unless retries_remaining?(retries)
 
-            retries = retry_request(retries, headers, "status #{response.status}")
-          rescue StandardError => e
-            return error_response(e) unless retryable_exception?(e)
-            return error_response(e) unless retries_remaining?(retries)
+          retries = retry_request(retries, headers, "status #{response.status}")
+        rescue StandardError => e
+          return error_response(e) unless retryable_exception?(e)
+          return error_response(e) unless retries_remaining?(retries)
 
-            retries = retry_exception(retries, e)
-          end
+          retries = retry_exception(retries, e)
         end
       end
 
