@@ -7,6 +7,7 @@ require 'rudder/analytics/defaults'
 require 'rudder/analytics/logging'
 require 'rudder/analytics/utils'
 require 'rudder/analytics/worker'
+require 'rudder/analytics/event_builder'
 require 'rudder/analytics/defaults'
 require 'rudder/analytics/configuration'
 require 'rudder/analytics/test_queue'
@@ -27,6 +28,7 @@ module Rudder
       # @option opts [Proc] :on_error_with_messages Handles error calls from the API, with failed messages.
       def initialize(opts = {})
         @config = Configuration.new(opts)
+        @builder = EventBuilder.new(@config)
         @queue = Queue.new
         @worker_mutex = Mutex.new
         @worker = Worker.new(@queue, @config)
@@ -69,8 +71,7 @@ module Rudder
       # @option attrs [Hash] :properties Event properties (optional)
       # @macro common_attrs
       def track(attrs)
-        symbolize_keys! attrs
-        enqueue(FieldParser.parse_for_track(attrs))
+        enqueue(@builder.build(:track, attrs))
       end
 
       # Identifies a user
@@ -83,8 +84,7 @@ module Rudder
       # @macro common_attrs
       def identify(attrs)
         # printf("\nInside Identify \n")
-        symbolize_keys! attrs
-        enqueue(FieldParser.parse_for_identify(attrs))
+        enqueue(@builder.build(:identify, attrs))
       end
 
       # Aliases a user from one id to another
@@ -96,8 +96,7 @@ module Rudder
       # @option attrs [String] :previous_id The ID to alias from
       # @macro common_attrs
       def alias(attrs)
-        symbolize_keys! attrs
-        enqueue(FieldParser.parse_for_alias(attrs))
+        enqueue(@builder.build(:alias, attrs))
       end
 
       # Associates a user identity with a group.
@@ -110,8 +109,7 @@ module Rudder
       # @option attrs [Hash] :traits User traits (optional)
       # @macro common_attrs
       def group(attrs)
-        symbolize_keys! attrs
-        enqueue(FieldParser.parse_for_group(attrs))
+        enqueue(@builder.build(:group, attrs))
       end
 
       # Records a page view
@@ -124,8 +122,7 @@ module Rudder
       # @option attrs [Hash] :properties Page properties (optional)
       # @macro common_attrs
       def page(attrs)
-        symbolize_keys! attrs
-        enqueue(FieldParser.parse_for_page(attrs))
+        enqueue(@builder.build(:page, attrs))
       end
 
       # Records a screen view (for a mobile app)
@@ -137,8 +134,7 @@ module Rudder
       # @option attrs [String] :category The screen category (optional)
       # @macro common_attrs
       def screen(attrs)
-        symbolize_keys! attrs
-        enqueue(FieldParser.parse_for_screen(attrs))
+        enqueue(@builder.build(:screen, attrs))
       end
 
       # @return [Fixnum] number of messages in the queue
@@ -158,9 +154,7 @@ module Rudder
       #
       # returns Boolean of whether the item was added to the queue.
       def enqueue(action)
-        # puts action
-        # add our request id for tracing purposes
-        action[:messageId] ||= uid
+        return true unless action
 
         if @config.test
           test_queue << action
