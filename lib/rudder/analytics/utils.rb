@@ -82,7 +82,7 @@ module Rudder
 
       def copy_event(value, copies = {}.compare_by_identity)
         return copies[value] if copies.has_key?(value)
-        return value.dup if value.is_a?(String)
+        return value.dup if value.is_a?(String) || value.is_a?(Time)
         return value unless value.is_a?(Hash) || value.is_a?(Array)
 
         # Register the container before copying its children so a hook can

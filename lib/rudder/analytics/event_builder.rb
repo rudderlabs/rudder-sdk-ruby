@@ -17,14 +17,16 @@ module Rudder
       end
 
       def build(type, attrs, context = nil, integrations = nil)
+        raise ArgumentError, 'Expected a Hash' unless attrs.is_a?(Hash)
+
         fields = symbolize_keys(attrs)
-        fields[:context] = (fields[:context] || {}).dup
+        fields[:context] = fields[:context].nil? ? {} : fields[:context].dup
         fields[:integrations] = integrations if integrations
         original = FieldParser.public_send("parse_for_#{type}", fields, :validate => @hook.nil?)
-        merge_context(original[:context], context) if context
+        merge_context(original[:context], context) if context && original[:context].is_a?(Hash)
         return original unless @hook
 
-        apply_hook(original, fields)
+        apply_hook(type, original, fields)
       end
 
       private
@@ -40,7 +42,7 @@ module Rudder
         end
       end
 
-      def apply_hook(original, fields)
+      def apply_hook(type, original, fields)
         result = @hook.call(copy_event(original))
         if result.nil?
           logger.debug("before_enqueue dropped #{original[:type]} event #{original[:messageId]}")
@@ -58,13 +60,13 @@ module Rudder
         logger.error("before_enqueue failed for #{original[:type]} event #{original[:messageId]}, #{action}. #{e}")
         return if @policy == :drop
 
-        FieldParser.validate_original!(fields, original)
+        FieldParser.validate_call!(type, fields)
         original
       end
 
       def restore_metadata(result, original)
         result[:context] ||= {}
-        library = original[:context][:library]
+        library = FieldParser.library_info
         supplied = result[:context][:library]
         supplied = stringify_keys(supplied) if supplied.is_a?(Hash)
         logger.warn('before_enqueue: restored channel and context.library') if result[:channel] != original[:channel] || supplied != stringify_keys(library)

@@ -197,4 +197,71 @@ RSpec.describe Rudder::Analytics::EventBuilder do
       expect(invalid.test_queue.count).to eq(0)
     end
   end
+
+  it 'runs the same caller-field checks and errors with and without a hook' do
+    no_hook = client
+    with_hook = client(before_enqueue: ->(event) { event })
+    [
+      [:track, { user_id: false, anonymous_id: 'a', event: 'x' }, 'user_id must be a String'],
+      [:alias, { user_id: 'u' }, 'previous_id must be given'],
+      [:group, { user_id: 'u' }, 'group_id must be given']
+    ].each do |method, input, message|
+      expect { no_hook.public_send(method, input) }.to raise_error(ArgumentError, message)
+      expect { with_hook.public_send(method, input) }.to raise_error(ArgumentError, message)
+    end
+  end
+
+  it 'defers non-Hash context validation so a hook can repair it or apply the error policy' do
+    input = attrs.merge(context: 'bad')
+    expect { client.track(input) }.to raise_error(ArgumentError, 'context must be a Hash')
+
+    repaired = client(before_enqueue: ->(event) { event.merge(context: { ip: '127.0.0.1' }) })
+    expect(repaired.track(input)).to be(true)
+    expect(repaired.test_queue.track.first[:context]).to include(ip: '127.0.0.1', library: a_hash_including(name: 'rudderanalytics-ruby'))
+
+    dropped = client(before_enqueue: ->(event) { event }, before_enqueue_on_error: :drop)
+    expect(dropped.track(input)).to be(true)
+    expect(dropped.test_queue.count).to eq(0)
+
+    fallback = client(before_enqueue: ->(event) { event }, before_enqueue_on_error: :send)
+    expect { fallback.track(input) }.to raise_error(ArgumentError, 'context must be a Hash')
+  end
+
+  it 'routes a hook result exceeding 32,768 multibyte JSON bytes to both callbacks without sending' do
+    oversized = 'é' * 17_000
+    %i[send drop].each do |policy|
+      errors = Queue.new
+      errors_with_messages = Queue.new
+      transport = instance_double(Rudder::Analytics::Transport, shutdown: nil)
+      allow(Rudder::Analytics::Transport).to receive(:new).and_return(transport)
+      expect(transport).not_to receive(:send)
+
+      analytics = client(
+        test: false,
+        before_enqueue: ->(event) { event.merge(properties: { note: oversized }) },
+        before_enqueue_on_error: policy,
+        on_error: ->(status, error) { errors << [status, error.to_s] },
+        on_error_with_messages: ->(status, error, messages) { errors_with_messages << [status, error.to_s, messages] }
+      )
+      expect(analytics.track(attrs)).to be(true)
+      analytics.flush
+
+      expect(errors.pop(true)).to eq([-1, 'a message exceeded the maximum allowed size'])
+      status, error, messages = errors_with_messages.pop(true)
+      expect([status, error]).to eq([-1, 'a message exceeded the maximum allowed size'])
+      expect(messages.first.dig(:properties, :note)).to eq(oversized)
+    end
+  end
+
+  it 'dups nested Time values so failed hook mutations do not change fallback events' do
+    recorded_at = Time.utc(2026, 1, 2, 3, 4, 5)
+    analytics = client(before_enqueue: lambda { |event|
+      event[:properties][:nested][:at].localtime('+02:00')
+      raise 'bad hook'
+    })
+    analytics.track(attrs.merge(properties: { nested: { at: recorded_at } }))
+    queued_time = analytics.test_queue.track.first.dig(:properties, :nested, :at)
+    expect(queued_time).to be_utc
+    expect(recorded_at).to be_utc
+  end
 end

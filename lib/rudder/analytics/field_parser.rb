@@ -16,14 +16,12 @@ module Rudder
         # - "event"
         # - "properties"
         def parse_for_track(fields, validate: true)
-          common = parse_common_fields(fields, :validate => validate)
-
-          event = fields[:event]
-          check_presence!(event, 'event') if validate
+          validate_call!(:track, fields) if validate
+          common = parse_common_fields(fields)
 
           common.merge({
             :type => 'track',
-            :event => event.to_s
+            :event => fields[:event].to_s
           })
         end
 
@@ -31,11 +29,12 @@ module Rudder
         #
         # - "traits"
         def parse_for_identify(fields, validate: true)
-          common = parse_common_fields(fields, :validate => validate)
+          validate_call!(:identify, fields) if validate
+          common = parse_common_fields(fields)
 
           # A caller's top-level traits replace either context spelling
           # before batch overrides and hook validation.
-          if fields[:traits]
+          if !fields[:traits].nil? && common[:context].is_a?(Hash)
             common[:context].delete('traits')
             common[:context][:traits] = fields[:traits]
           end
@@ -49,15 +48,12 @@ module Rudder
         #
         # - "previous_id"
         def parse_for_alias(fields, validate: true)
-          common = parse_common_fields(fields, :validate => validate)
-
-          previous_id = fields[:previous_id]
-          check_presence!(previous_id, 'previous_id') if validate
-          check_string(previous_id, 'previous_id') if validate
+          validate_call!(:alias, fields) if validate
+          common = parse_common_fields(fields)
 
           common.merge({
             :type => 'alias',
-            :previousId => previous_id
+            :previousId => fields[:previous_id]
           })
         end
 
@@ -66,19 +62,16 @@ module Rudder
         # - "group_id"
         # - "traits"
         def parse_for_group(fields, validate: true)
-          common = parse_common_fields(fields, :validate => validate)
-
-          group_id = fields[:group_id]
-          check_presence!(group_id, 'group_id') if validate
-          check_string(group_id, 'group_id') if validate
+          validate_call!(:group, fields) if validate
+          common = parse_common_fields(fields)
 
           group_data = {
             :type => 'group',
-            :groupId => group_id
+            :groupId => fields[:group_id]
           }
 
           # Add traits if present
-          group_data[:traits] = fields[:traits] if fields[:traits]
+          group_data[:traits] = fields[:traits] unless fields[:traits].nil?
 
           common.merge(group_data)
         end
@@ -88,10 +81,11 @@ module Rudder
         # - "name"
         # - "properties"
         def parse_for_page(fields, validate: true)
-          common = parse_common_fields(fields, :validate => validate)
+          validate_call!(:page, fields) if validate
+          common = parse_common_fields(fields)
 
           name = fields[:name] || ''
-          properties = common[:properties] || {}
+          properties = common.has_key?(:properties) ? common[:properties] : {}
           properties = properties.merge({ :name => name }) if properties.is_a?(Hash)
 
           common.merge({
@@ -107,15 +101,14 @@ module Rudder
         # - "name"
         # - "properties"
         def parse_for_screen(fields, validate: true)
-          common = parse_common_fields(fields, :validate => validate)
+          validate_call!(:screen, fields) if validate
+          common = parse_common_fields(fields)
 
           name = fields[:name]
-          properties = common[:properties] || {}
+          properties = common.has_key?(:properties) ? common[:properties] : {}
           properties = properties.merge({ :name => name }) if properties.is_a?(Hash)
 
           category = fields[:category]
-
-          check_presence!(name, 'name') if validate
 
           parsed = common.merge({
             :type => 'screen',
@@ -129,12 +122,16 @@ module Rudder
           parsed
         end
 
-        # Validate caller fields that enrichment can discard. The original
-        # follows normal queue or direct serialization after these checks.
-        def validate_original!(fields, original)
+        def library_info
+          { :name => 'rudderanalytics-ruby', :version => Rudder::Analytics::VERSION.to_s }
+        end
+
+        # Validate caller fields with the same checks, order and errors as a
+        # no-hook call. Used directly without a hook and on :send fallback.
+        def validate_call!(type, fields)
           validate_fields!(fields)
-          check_timestamp!(fields[:timestamp]) if fields[:timestamp]
-          validate_type!(original) unless original[:type] == 'identify'
+          check_timestamp!(fields[:timestamp]) unless fields[:timestamp].nil?
+          validate_type_fields!(type, fields)
         end
 
         # A hook may supply missing required fields or change the event type.
@@ -201,21 +198,34 @@ module Rudder
           check_is_hash!(traits, 'traits') unless traits.nil?
         end
 
+        def validate_type_fields!(type, fields)
+          case type.to_sym
+          when :track then check_presence!(fields[:event], 'event')
+          when :screen then check_presence!(fields[:name], 'name')
+          when :alias, :group
+            key = type.to_sym == :alias ? :previous_id : :group_id
+            check_presence!(fields[key], key.to_s)
+            check_string(fields[key], key.to_s)
+          when :identify, :page then nil
+          else raise ArgumentError, 'Unknown event type'
+          end
+        end
+
         def validate_fields!(fields)
           check_user_id!(fields)
           %i[user_id anonymous_id].each { |key| check_string(fields[key], key.to_s) unless fields[key].nil? }
-          %i[properties traits].each { |key| check_is_hash!(fields[key], key.to_s) if fields[key] }
+          %i[context properties traits].each { |key| check_is_hash!(fields[key], key.to_s) unless fields[key].nil? }
         end
 
-        def parse_common_fields(fields, validate:)
-          validate_fields!(fields) if validate
+        def parse_common_fields(fields)
           current_time = Time.now.utc
-          timestamp = fields[:timestamp] || current_time
-          check_timestamp!(timestamp) if validate
+          timestamp = fields[:timestamp].nil? ? current_time : fields[:timestamp]
 
-          context = fields[:context] || {}
-          delete_library_from_context! context
-          add_context! context
+          context = fields[:context].nil? ? {} : fields[:context]
+          if context.is_a?(Hash)
+            delete_library_from_context! context
+            add_context! context
+          end
 
           parsed = {
             :context => context,
@@ -230,9 +240,9 @@ module Rudder
         end
 
         def add_optional_fields(parsed, fields)
-          parsed[:userId] = fields[:user_id] if fields[:user_id]
-          parsed[:anonymousId] = fields[:anonymous_id] if fields[:anonymous_id]
-          parsed[:properties] = fields[:properties] if fields[:properties]
+          parsed[:userId] = fields[:user_id] unless fields[:user_id].nil?
+          parsed[:anonymousId] = fields[:anonymous_id] unless fields[:anonymous_id].nil?
+          parsed[:properties] = fields[:properties] unless fields[:properties].nil?
           %i[properties traits].each do |key|
             isoify_dates!(fields[key]) if fields[key].is_a?(Hash)
           end
@@ -256,7 +266,7 @@ module Rudder
         end
 
         def add_context!(context)
-          context[:library] = { :name => 'rudderanalytics-ruby', :version => Rudder::Analytics::VERSION.to_s }
+          context[:library] = library_info
         end
 
         # private: Ensures that a string is non-empty
