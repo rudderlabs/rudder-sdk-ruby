@@ -26,7 +26,5 @@ module Rudder
     def initialize(options = {})
       @client = Rudder::Analytics::Client.new options
     end
-
-    include Logging
   end
 end

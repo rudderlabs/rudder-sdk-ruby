@@ -9,7 +9,8 @@ module Rudder
 
       it 'declares the supported queue and event methods on the public class' do
         methods = %i[track identify alias group page screen flush queued_messages test_queue]
-        expect(described_class.public_instance_methods(false)).to match_array(methods)
+        expect(described_class.public_instance_methods - Object.public_instance_methods).to match_array(methods)
+        expect(analytics).not_to respond_to(:logger)
       end
 
       it 'does not forward internal helpers or new client methods' do
