@@ -4,7 +4,7 @@ require 'json'
 require 'webrick'
 
 $LOAD_PATH.unshift(File.expand_path('../../lib', __dir__))
-require 'rudder/analytics'
+require 'rudder-sdk-ruby'
 
 class ImmediateBackoffPolicy
   def initialize(intervals)
@@ -212,5 +212,45 @@ RSpec.describe 'retry behavior over a local HTTP boundary' do
     expect(result[:requests].length).to eq(2)
     expect(backoff_policy.floors).to eq([2000])
     expect(result[:errors]).to be_empty
+  end
+
+  it 'retries a direct 408 without rebuilding the event or running the hook twice' do
+    captured = Queue.new
+    server, thread, port = start_server(captured, [{ :status => 408 }, { :status => 200 }])
+    count = 0
+    client = Rudder::SyncAnalytics.new(:write_key => 'key', :data_plane_url => "http://127.0.0.1:#{port}",
+                                       :ssl => false, :retry_base_delay => 10,
+                                       :before_enqueue => proc { |event|
+                                         count += 1
+                                         event
+                                       })
+    result = client.track(:user_id => 'u', :event => 'test')
+    requests = drain_queue(captured)
+    expect([result.status, result.attempts, count]).to eq([200, 2, 1])
+    expect(requests.last[:reason]).to eq('server-408')
+    expect(requests.first[:content_encoding]).to eq('gzip')
+    expect(requests.first[:body]).to eq(requests.last[:body])
+    payload = JSON.parse(Zlib::GzipReader.new(StringIO.new(requests.first[:body])).read)
+    expect(payload['batch'].first['messageId']).not_to be_empty
+  ensure
+    server.shutdown
+    thread.join(5)
+  end
+
+  it 'returns a rate-limit result without waiting beyond the direct blocking limit' do
+    captured = Queue.new
+    responses = [
+      { :status => 429, :headers => { 'Retry-After' => '60' } },
+      { :status => 200 }
+    ]
+    server, thread, port = start_server(captured, responses)
+    client = Rudder::SyncAnalytics.new(:write_key => 'key', :data_plane_url => "http://127.0.0.1:#{port}", :ssl => false)
+    result = Timeout.timeout(3) { client.identify(:user_id => 'u') }
+    expect([result.kind, result.retry_after_ms, captured.size]).to eq([:rate_limited, 60_000, 1])
+    second = Timeout.timeout(3) { client.track(:user_id => 'u', :event => 'after-rate-limit') }
+    expect([second.status, second.kind, second.attempts, captured.size]).to eq([200, :success, 1, 2])
+  ensure
+    server.shutdown
+    thread.join(5)
   end
 end

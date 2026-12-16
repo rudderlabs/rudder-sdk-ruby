@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'isolated/json_example'
+require 'rudder-sdk-ruby'
 
 describe 'with active_support' do
   before do
@@ -34,6 +35,19 @@ describe 'with active_support' do
       selected = client.test_queue.track.first
       expect(selected&.fetch(:properties)).to eq(policy == :send ? { plan: 'original' } : nil)
     end
+  end
+
+  it 'handles direct cycles after hook selection even with Rails JSON loaded' do
+    options = { write_key: 'key', data_plane_url: 'https://example.test', stub: true }
+    properties = {}
+    properties[:self] = properties
+    attrs = { user_id: 'u', event: 'test', properties: properties }
+    identity = options.merge(before_enqueue: ->(event) { event })
+    expect { Rudder::SyncAnalytics.new(identity).track(attrs) }.to raise_error(ArgumentError)
+    drop = Rudder::SyncAnalytics.new(identity.merge(before_enqueue_on_error: :drop))
+    expect(drop.track(attrs).kind).to eq(:dropped)
+    repair = Rudder::SyncAnalytics.new(options.merge(before_enqueue: ->(event) { event.merge(properties: {}) }))
+    expect(repair.track(attrs)).to be_success
   end
 
   include_examples 'message_batch_json'

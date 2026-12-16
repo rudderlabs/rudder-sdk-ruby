@@ -61,15 +61,15 @@ module Rudder
       end
 
       def configure_retry(settings)
-        settings = settings.compact
         validate_options(settings)
-        configure_limits(settings)
+        configure_limits(settings.compact)
       end
 
       def validate_options(settings)
         removed = settings.keys & %i[retry_enabled respect_retry_after]
-        raise ArgumentError, "Unsupported retry options: #{removed.join(', ')}" unless removed.empty?
-        raise ArgumentError, 'max_blocking_retry_delay is direct only' if !direct? && settings.has_key?(:max_blocking_retry_delay)
+        removed += settings.keys & %i[max_queue_size batch_size test on_error on_error_with_messages max_retries logger http_options] if direct?
+        raise ArgumentError, "Unsupported options: #{removed.join(', ')}" unless removed.empty?
+        raise ArgumentError, 'max_blocking_retry_delay is direct only' if !direct? && !settings[:max_blocking_retry_delay].nil?
       end
 
       def configure_limits(settings)
