@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'socket'
 
 RSpec.describe Rudder::Analytics::Delivery do
   let(:settings) { { :write_key => 'key', :data_plane_url => 'https://example.test', :retry_jitter_ratio => 0 } }
@@ -55,6 +56,21 @@ RSpec.describe Rudder::Analytics::Delivery do
     result = delivery.classify(400, '{"message":"bad payload"}', 'Bad Request', {}, nil)
     expect(result.reason).to eq('bad payload')
     expect(result.kind).to eq(:terminal)
+  end
+
+  it 'maps HTTP 401 to invalid-write-key as a terminal failure' do
+    delivery.begin_attempt
+    result = delivery.classify(401, '{"message":"Invalid write key"}', 'Unauthorized', {}, nil)
+    expect(result).to have_attributes(kind: :terminal, status: 401, retry_reason: 'invalid-write-key', reason: 'Invalid write key')
+    expect(result).to be_final
+  end
+
+  [Errno::EPIPE, Errno::ECONNABORTED].each do |error_class|
+    it "retries #{error_class} with client-network reason" do
+      delivery.begin_attempt
+      result = delivery.classify(-1, 'broken connection', nil, {}, error_class.new)
+      expect(result).to have_attributes(kind: :retrying, retry_reason: 'client-network')
+    end
   end
 
   it 'reports HTTP 413 once and preserves the response details after the body arrives' do
@@ -116,6 +132,46 @@ RSpec.describe Rudder::Analytics::HttpAttempt do
       expect(result[3]['retry-after']).to eq('8')
       expect(result.last).to be_nil
     end
+  end
+
+  it 'bounds a stalled response body on a local server and keeps status and headers' do
+    server = TCPServer.new('127.0.0.1', 0)
+    port = server.addr[1]
+    release = Queue.new
+    server_thread = Thread.new do
+      socket = server.accept
+      begin
+        loop do
+          line = socket.gets
+          break if line.nil? || line == "\r\n"
+        end
+        socket.write("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 8\r\nContent-Length: 1000\r\n\r\n{\"partial\":")
+        socket.flush
+        release.pop
+      rescue IOError, SystemCallError
+        nil
+      ensure
+        socket.close unless socket.closed?
+      end
+    end
+
+    real_http = Net::HTTP.new('127.0.0.1', port)
+    real_http.open_timeout = 2
+    real_http.read_timeout = 10
+    real_http.max_retries = 0
+    request = Net::HTTP::Post.new('/v1/batch', { 'Content-Type' => 'application/json' })
+
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    status, body, text, headers, error = described_class.new(real_http).run(request, '{}', 0.2)
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    expect(elapsed).to be < 1.5
+    expect([status, text, headers['retry-after'], error]).to eq([503, 'Service Unavailable', '8', nil])
+    expect(body).to eq('{"partial":')
+  ensure
+    release << true if release
+    server.close if server && !server.closed?
+    server_thread&.join(2)
   end
 end
 

@@ -80,6 +80,7 @@ module Rudder
       end
 
       def retry_reason(exception)
+        return 'invalid-write-key' if status == 401
         return 'payload-too-large' if status == 413
         return 'client-timeout' if exception.is_a?(Timeout::Error)
         return 'client-network' if exception || status.zero?
