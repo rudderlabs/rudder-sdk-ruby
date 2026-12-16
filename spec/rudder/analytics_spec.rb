@@ -7,6 +7,20 @@ module Rudder
     describe Analytics do
       let(:analytics) { Rudder::Analytics.new :write_key => WRITE_KEY, :data_plane_url => URI, :stub => true }
 
+      it 'declares the supported queue and event methods on the public class' do
+        methods = %i[track identify alias group page screen flush queued_messages test_queue]
+        expect(described_class.public_instance_methods - Object.public_instance_methods).to match_array(methods)
+        expect(analytics).not_to respond_to(:logger)
+      end
+
+      it 'does not forward internal helpers or new client methods' do
+        client = analytics.instance_variable_get(:@client)
+        client.define_singleton_method(:internal_only) { true }
+        expect(analytics).not_to respond_to(:internal_only)
+        expect(analytics).not_to respond_to(:symbolize_keys)
+        expect { analytics.internal_only }.to raise_error(NoMethodError)
+      end
+
       describe '#track' do
         it 'errors without an event' do
           expect { analytics.track(:user_id => 'user') }.to raise_error(ArgumentError)
