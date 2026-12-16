@@ -177,4 +177,39 @@ RSpec.describe 'queued flush deadline (SDK-DELIVERY-SERVER-004)' do
     unblock_a << true
     allow_batch_b_attempt2 << true
   end
+
+  it 'caps pending failure reports at max_queue_size and drops the oldest with an error log' do
+    started = Queue.new
+    unblock = Queue.new
+    delivered = Queue.new
+    config = Rudder::Analytics::Configuration.new(
+      :write_key => 'key',
+      :data_plane_url => 'https://example.test',
+      :max_queue_size => 2,
+      :on_error => proc do |status, _|
+        delivered << status
+        if status == 400
+          started << true
+          unblock.pop
+        end
+      end
+    )
+    worker = Rudder::Analytics::Worker.new(Queue.new, config)
+    expect(worker.logger).to receive(:error).once.with(/Failure callback queue is full \(2\); dropped the oldest report/)
+
+    Timeout.timeout(3) do
+      worker.send(:enqueue_notification, Rudder::Analytics::Response.new(400, 'first'), [{ :event => '1' }])
+      started.pop
+      worker.send(:enqueue_notification, Rudder::Analytics::Response.new(401, 'second'), [{ :event => '2' }])
+      worker.send(:enqueue_notification, Rudder::Analytics::Response.new(403, 'third'), [{ :event => '3' }])
+      worker.send(:enqueue_notification, Rudder::Analytics::Response.new(404, 'fourth'), [{ :event => '4' }])
+      unblock << true
+      expect(3.times.map { delivered.pop }).to eq([400, 403, 404])
+      sleep 0.01 while worker.is_requesting?
+      expect(worker.is_requesting?).to eq(false)
+      expect(delivered).to be_empty
+    end
+  ensure
+    unblock << true
+  end
 end

@@ -21,6 +21,7 @@ module Rudder
         @lock = Mutex.new
         @notifier_lock = Mutex.new
         @notifications = []
+        @max_notifications = [config.max_queue_size.to_i, 1].max
         @pending_notifications = 0
         @notifier_thread = nil
         @transport = Transport.new(config)
@@ -67,11 +68,18 @@ module Rudder
       # blocked callback never stalls subsequent batches.
       def enqueue_notification(response, messages)
         payload = [response, copy_event(messages)]
+        dropped = false
         @notifier_lock.synchronize do
+          if @notifications.length >= @max_notifications
+            @notifications.shift
+            @pending_notifications -= 1
+            dropped = true
+          end
           @pending_notifications += 1
           @notifications << payload
           start_notifier unless @notifier_thread && @notifier_thread.alive?
         end
+        logger.error("Failure callback queue is full (#{@max_notifications}); dropped the oldest report") if dropped
       end
 
       def start_notifier
