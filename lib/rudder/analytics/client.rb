@@ -24,7 +24,9 @@ module Rudder
       # @option opts [String] :data_plane_url Your data plane URL
       # @option opts [FixNum] :max_queue_size Maximum number of calls to be
       #   remain queued.
-      # @option opts [Proc] :on_error Handles error calls from the API.
+      # @option opts [Proc] :before_enqueue Edit or drop an enriched event before delivery.
+      # @option opts [Integer] :max_elapsed_retry_time (300000) Per-batch budget in milliseconds.
+      # @option opts [Proc] :on_error Receives status and a DeliveryError. Check error.response.final?.
       # @option opts [Proc] :on_error_with_messages Handles error calls from the API, with failed messages.
       def initialize(opts = {})
         @config = Configuration.new(opts)

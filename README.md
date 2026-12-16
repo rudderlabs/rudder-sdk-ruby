@@ -32,6 +32,13 @@ The RudderStack Ruby SDK lets you send customer event data from your Ruby applic
 The installed SDK requires Ruby 3.2 or later. To build the gem or run the development suite, use the Ruby version in `.ruby-version` (3.4.7). Oj is a development dependency.
 
 
+## Choose a v4 client
+
+Use `Rudder::Analytics` for background batching. The event methods return true when the event is queued or dropped by the hook.
+Use `Rudder::SyncAnalytics` to wait for delivery. It returns a response for each event or manual batch.
+
+See the [migration guide](MIGRATION.md) for queued 3.x and Ruby Sync 2.x, including retry defaults, callback timing and event hooks.
+
 ## SDK setup requirements
 
 - Set up a [RudderStack open source](https://app.rudderstack.com/signup?type=opensource) account.
@@ -79,6 +86,16 @@ analytics.track(
 )
 ```
 
+### Wait for a result
+
+```ruby
+direct = Rudder::SyncAnalytics.new(write_key: 'WRITE_KEY', data_plane_url: 'DATA_PLANE_URL')
+result = direct.track(user_id: '42', event: 'Trial Started')
+warn result.kind.to_s unless result.success? || result.kind == :dropped
+```
+
+See the [manual batch example](example/sync.rb). Omit queue options and callbacks on this client.
+
 ## Gzipping requests
 
 The Gzip feature is enabled by default in the Ruby SDK. However, you can disable this feature by setting the `gzip` parameter to `false` while initializing the SDK:
@@ -97,9 +114,11 @@ analytics = Rudder::Analytics.new(
 | Note: Gzip requires `rudder-server` version 1.4 or later. Otherwise, your events might fail. |
 | :-----|
 
-## Error handling
+## Queued error handling
 
-You can pass `:on_error` and `:on_error_with_messages` callbacks when initializing the SDK. Both callbacks report failed batch requests after retries are exhausted, JSON serialization errors, and events that exceed the 32 KiB limit. Both callbacks default to an empty `proc`:
+You can pass `:on_error` and `:on_error_with_messages` callbacks when initializing the SDK. Both callbacks report terminal failures, exhaustion, serialization errors and oversized events.
+A flush waits up to 45 seconds. It can report a retained failure while the worker retries.
+Check `error.response.final?` before treating an event as lost. Both callbacks default to an empty `proc`:
 
 ```ruby
 analytics = Rudder::Analytics.new(
