@@ -34,7 +34,7 @@ The installed SDK requires Ruby 3.2 or later. To build the gem or run the develo
 
 ## Choose a v4 client
 
-Use `Rudder::Analytics` for background batching. The event methods report queue acceptance.
+Use `Rudder::Analytics` for background batching. The event methods return true when the event is queued or dropped by the hook.
 Use `Rudder::SyncAnalytics` to wait for delivery. It returns a response for each event or manual batch.
 
 See the [migration guide](MIGRATION.md) for queued 3.x and Ruby Sync 2.x, including retry defaults, callback timing and event hooks.
