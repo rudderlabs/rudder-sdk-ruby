@@ -19,6 +19,10 @@ module Rudder
         @on_error_with_messages = config.on_error_with_messages
         @batch = MessageBatch.new(config.batch_size)
         @lock = Mutex.new
+        @notifier_lock = Mutex.new
+        @notifications = []
+        @pending_notifications = 0
+        @notifier_thread = nil
         @transport = Transport.new(config)
       end
 
@@ -36,7 +40,7 @@ module Rudder
       end
 
       def is_requesting?
-        @lock.synchronize { !!@busy }
+        @lock.synchronize { !!@busy } || pending_notifications?
       end
 
       # Only one batch can be in flight. Its attempt budget bounds the number
@@ -49,16 +53,46 @@ module Rudder
           @pending = nil
           @reported_attempt = failure.attempts
           response = failure.at_handoff(started_at)
-          @reporter = report_after(@reporter, response, @batch.messages.dup)
+          enqueue_notification(response, @batch.messages)
         end
       end
 
       private
 
-      def report_after(previous, response, messages)
-        Thread.new do
-          previous&.join
-          notify(response, copy_event(messages))
+      def pending_notifications?
+        @notifier_lock.synchronize { @pending_notifications > 0 }
+      end
+
+      # Run failure callbacks off the delivery thread in FIFO order so a
+      # blocked callback never stalls subsequent batches.
+      def enqueue_notification(response, messages)
+        payload = [response, copy_event(messages)]
+        @notifier_lock.synchronize do
+          @pending_notifications += 1
+          @notifications << payload
+          start_notifier unless @notifier_thread && @notifier_thread.alive?
+        end
+      end
+
+      def start_notifier
+        @notifier_thread = Thread.new do
+          loop do
+            item = @notifier_lock.synchronize do
+              if @notifications.empty?
+                @notifier_thread = nil
+                nil
+              else
+                @notifications.shift
+              end
+            end
+            break unless item
+
+            begin
+              notify(*item)
+            ensure
+              @notifier_lock.synchronize { @pending_notifications -= 1 }
+            end
+          end
         end
       end
 
@@ -74,10 +108,8 @@ module Rudder
         @lock.synchronize do
           @pending = nil
           @reported_attempt = nil
+          enqueue_notification(response, @batch.messages) unless response.success?
         end
-        @reporter&.join
-        @reporter = nil
-        notify(response, @batch.messages.dup) unless response.success?
       end
 
       def notify(response, messages)
@@ -97,9 +129,9 @@ module Rudder
         @batch << message
       rescue MessageBatch::MessageTooLargeError => e
         logger.error(e.message)
-        notify(Response.new(-1, e.message), [message])
+        enqueue_notification(Response.new(-1, e.message), [message])
       rescue MessageBatch::JSONGenerationError => e
-        notify(Response.new(-1, e.to_s), [])
+        enqueue_notification(Response.new(-1, e.to_s), [])
       end
     end
   end

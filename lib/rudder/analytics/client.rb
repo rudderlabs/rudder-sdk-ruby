@@ -48,7 +48,7 @@ module Rudder
             @worker.report_pending
             break
           end
-          ensure_worker_running
+          ensure_worker_running unless @queue.empty?
           sleep([remaining, 0.1].min)
         end
         nil

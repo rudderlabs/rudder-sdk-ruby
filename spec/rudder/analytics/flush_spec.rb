@@ -97,4 +97,84 @@ RSpec.describe 'queued flush deadline (SDK-DELIVERY-SERVER-004)' do
       release << true
     end
   end
+
+  it 'keeps delivering and reporting batch B in order while batch A callback is blocked' do
+    stub_const('Rudder::Analytics::Client::FLUSH_TIMEOUT', 0.02)
+    callback_started_a = Queue.new
+    unblock_a = Queue.new
+    batch_b_attempt1 = Queue.new
+    allow_batch_b_attempt2 = Queue.new
+    batch_b_exhausted = Queue.new
+    ordered_reports = Queue.new
+    ordered_messages = Queue.new
+
+    settings = {
+      :write_key => 'key',
+      :data_plane_url => 'https://example.test',
+      :batch_size => 1,
+      :retries => 2,
+      :on_error => proc do |_, error|
+        ordered_reports << [error.response.status, error.response.kind, error.response.final?, error.response.attempts]
+        if error.response.status == 400
+          callback_started_a << true
+          unblock_a.pop
+        end
+      end,
+      :on_error_with_messages => proc do |_, error, messages|
+        ordered_messages << [messages.first[:event], error.response.kind, error.response.final?]
+      end
+    }
+    config = Rudder::Analytics::Configuration.new(settings)
+    transport = double(:shutdown => nil)
+    allow(Rudder::Analytics::Transport).to receive(:new).and_return(transport)
+    allow(transport).to receive(:send) do |_, batch, &record|
+      delivery = Rudder::Analytics::Delivery.new(config)
+      delivery.begin_attempt
+      if batch.messages.first[:event] == 'batch-A'
+        delivery.classify(400, 'bad A', 'Bad Request', {}, nil)
+      else
+        first = delivery.classify(503, 'retry B', 'Busy', { 'Retry-After' => '60' }, nil)
+        record.call(delivery, first)
+        batch_b_attempt1 << true
+        allow_batch_b_attempt2.pop
+        delivery.begin_attempt
+        final = delivery.classify(503, 'exhausted B', 'Busy', {}, nil)
+        batch_b_exhausted << true
+        final
+      end
+    end
+
+    client = Rudder::Analytics.new(settings)
+    Timeout.timeout(3) do
+      client.track(:user_id => 'u', :event => 'batch-A')
+      callback_started_a.pop
+
+      client.track(:user_id => 'u', :event => 'batch-B')
+      batch_b_attempt1.pop
+      expect(client.flush).to be_nil
+
+      # Batch A's callback is still blocked, so Batch B's reports are queued but have not started.
+      expect(ordered_reports.pop).to eq([400, :terminal, true, 1])
+      expect(ordered_reports).to be_empty
+
+      allow_batch_b_attempt2 << true
+      batch_b_exhausted.pop
+      expect(ordered_reports).to be_empty
+
+      unblock_a << true
+      expect(ordered_reports.pop).to eq([503, :retrying, false, 1])
+      expect(ordered_reports.pop).to eq([503, :retry_exhausted, true, 2])
+      client.flush
+      expect(ordered_reports).to be_empty
+      expected_messages = [
+        ['batch-A', :terminal, true],
+        ['batch-B', :retrying, false],
+        ['batch-B', :retry_exhausted, true]
+      ]
+      expect(3.times.map { ordered_messages.pop }).to eq(expected_messages)
+    end
+  ensure
+    unblock_a << true
+    allow_batch_b_attempt2 << true
+  end
 end

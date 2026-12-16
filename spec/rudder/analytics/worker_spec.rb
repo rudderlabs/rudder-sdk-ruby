@@ -156,7 +156,9 @@ module Rudder
           expect(on_error_with_messages).to receive(:call).with(-1, error, [message]).once
           expect(transport).not_to receive(:send)
 
-          described_class.new(queue, config).run
+          worker = described_class.new(queue, config)
+          worker.run
+          sleep 0.01 while worker.is_requesting?
           expect(queue).to be_empty
         end
 

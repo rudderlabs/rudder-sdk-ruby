@@ -230,6 +230,7 @@ RSpec.describe 'queued retry configuration' do
     transport = worker.instance_variable_get(:@transport)
     expect(transport).to receive(:perform_request).once.and_return([200, '', 'OK', {}, nil])
     worker.run
+    sleep 0.01 while worker.is_requesting?
     expect(reports).to eq([[-1, 'Batch encoding failed: JSON::NestingError']])
     expect(queue).to be_empty
   end
