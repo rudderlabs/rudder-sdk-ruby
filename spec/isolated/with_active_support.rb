@@ -37,4 +37,23 @@ describe 'with active_support' do
   end
 
   include_examples 'message_batch_json'
+
+  it 'uses Rails JSON for queued gzip and replays the same bytes' do
+    config = Rudder::Analytics::Configuration.new({ write_key: 'key', data_plane_url: 'https://example.test' })
+    transport = Rudder::Analytics::Transport.new(config)
+    account = Object.new
+    expect(account).to receive(:as_json).once.and_return({ 'plan' => 'pro' })
+    batch = double(messages: [{ properties: { list: [account, Time.utc(2026, 1, 1, 1, 2, 3, 456_000)] } }])
+    bodies = []
+    allow(transport).to receive(:sleep)
+    allow(transport).to receive(:perform_request) do |_key, body, *_args|
+      bodies << body
+      [bodies.length == 1 ? 503 : 200, '{}', nil, {}, nil]
+    end
+    expect(transport.send('key', batch)).to be_success
+    expect(bodies.length).to eq(2)
+    expect(bodies.last).to equal(bodies.first)
+    payload = JSON.parse(Zlib::GzipReader.new(StringIO.new(bodies.first)).read)
+    expect(payload.dig('batch', 0, 'properties', 'list')).to eq([{ 'plan' => 'pro' }, '2026-01-01T01:02:03.456Z'])
+  end
 end

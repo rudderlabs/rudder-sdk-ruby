@@ -56,6 +56,8 @@ RSpec.describe 'retry behavior over a local HTTP boundary' do
         :authorization => request['authorization'],
         :content_type => request['content-type'],
         :content_encoding => request['content-encoding'],
+        :retry => request['rsa-retry-attempt'],
+        :reason => request['rsa-retry-reason'],
         :body => request.body
       }
 
@@ -163,7 +165,7 @@ RSpec.describe 'retry behavior over a local HTTP boundary' do
     expect_valid_event_request(requests.first)
   end
 
-  [500, 501, 502, 503].each do |status_code|
+  [408, 500, 501, 502, 503].each do |status_code|
     it "retries a #{status_code} response and succeeds" do
       response_sequence = [
         { :status => status_code, :body => 'Server Error' },
@@ -172,6 +174,9 @@ RSpec.describe 'retry behavior over a local HTTP boundary' do
       result = exercise_public_api(response_sequence)
 
       requests = result[:requests]
+      expect(requests.first[:retry]).to be_nil
+      expect(requests.last[:retry]).to eq('1')
+      expect(requests.last[:reason]).to eq("server-#{status_code}")
       expect(requests.length).to eq(2)
       expect(requests[0][:body]).to eq(requests[1][:body])
       expect(result[:errors]).to be_empty
